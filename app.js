@@ -8,7 +8,7 @@
   'use strict';
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx;
-  var APP_BUILD = 'yakuin-web-0.4.0'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.4.0a'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
@@ -192,7 +192,7 @@
     list.forEach(function (f) {
       if (!/\.xlsx$/i.test(f.name || '')) { state.files.unshift({ id: ++state.seq, name: f.name, kind: 'ng', result: '✕ 使えない', text: 'Excel（.xlsx）ではありません。' }); return; }
       if ((f.size || 0) > 20 * 1024 * 1024) { state.files.unshift({ id: ++state.seq, name: f.name, kind: 'ng', result: '✕ 使えない', text: '大きすぎます（20MB まで）。書き出しは数十KB ほどです。' }); return; }
-      var key = f.name + '|' + (f.size || (f.bytes && f.bytes.length) || 0);
+      var key = f.name + '|' + (f.size || (f.bytes instanceof Uint8Array ? f.bytes.length : 0) || 0);
       if (state.files.some(function (x) { return x.key === key && x.kind !== 'ng'; })) { same++; return; }
       var e = { id: ++state.seq, key: key, name: f.name, kind: 'reading', file: f };
       state.files.unshift(e); entries.push(e);
@@ -204,7 +204,7 @@
       var e = entries[i];
       $('intakeMsg').textContent = '読んで確かめています… ' + (i + 1) + ' / ' + entries.length;
       try {
-        var bytes = e.file.bytes ? e.file.bytes : new Uint8Array(await e.file.arrayBuffer());
+        var bytes = e.file.bytes instanceof Uint8Array ? e.file.bytes : new Uint8Array(await e.file.arrayBuffer()); // 新しいブラウザの File には bytes() という関数がある＝中身（Uint8Array）のときだけ使う（0.4.0a）
         var exp = await R.readExport(bytes, e.name);
         var g = G.inspectSlot(exp, state.targets);
         e.g = g; e.label = g.label; e.slot = g.slot; e.outputAt = exp.outputAt || '';
