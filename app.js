@@ -1,18 +1,18 @@
-// 役員資料（販売実績表）の画面（0.4.0）: GS の 06-2 の書き出しを何本でもまとめて入れる →
+// 役員資料（販売実績表）の画面（0.4.1）: GS の 06-2 の書き出しを何本でもまとめて入れる →
 //   画面が中身で置き場（新旧・部門別か惣菜か・エリア・4〜8月の累計か1か月分か）を見分けて確かめ、窓口に置き場ごとの数を覚える →
 //   作る月までがそろうと、2つの本（部門別・惣菜。どちらも 6 エリアのシート）を作る。
 //   信頼境界: 入れたファイル・窓口の返事は、どれも確かめる前の値。画面に出す字は textContent だけで出す（HTML として使わない）。
 //   利用ガイドの本文（窓口が返す HTML）は、決まったタグと属性だけを残してから出す（sanitizeGuide）。
-//   消す・ひな形・記録は管理者だけ（窓口が毎回確かめる。画面で隠すのは見た目だけ）。
+//   消す・戻す・ひな形・記録は管理者だけ（窓口が毎回確かめる。画面で隠すのは見た目だけ）。
 (function () {
   'use strict';
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx;
-  var APP_BUILD = 'yakuin-web-0.4.0a'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.4.1'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
-  var state = { session: '', principal: null, templates: new Map(), targets: null, slots: { list: [], data: {} }, files: [], seq: 0, month: '', perf: null, guideLoaded: false, navStack: [], outputs: null, buildKey: '', building: false, openCell: '', monthPicked: false };
+  var state = { session: '', principal: null, templates: new Map(), targets: null, slots: { list: [], data: {} }, files: [], seq: 0, month: '', perf: null, guideLoaded: false, navStack: [], outputs: null, buildKey: '', building: false, openCell: '', monthPicked: false, undoPick: new Set() };
 
   // ---------- 小さな部品 ----------
   function el(tag, attrs) {
@@ -108,7 +108,7 @@
     $('who2').textContent = $('who').textContent;
     $('logout').hidden = false;
     document.querySelectorAll('.po-only').forEach(function (n) { n.hidden = !isPO(); });
-    $('templates').hidden = !isPO(); $('log').hidden = !isPO();
+    $('templates').hidden = !isPO(); $('log').hidden = !isPO(); $('undo').hidden = !isPO();
     if (ws) setWorkspace(ws);
     await refresh();
     if (isPO()) loadLog();
@@ -192,7 +192,7 @@
     list.forEach(function (f) {
       if (!/\.xlsx$/i.test(f.name || '')) { state.files.unshift({ id: ++state.seq, name: f.name, kind: 'ng', result: '✕ 使えない', text: 'Excel（.xlsx）ではありません。' }); return; }
       if ((f.size || 0) > 20 * 1024 * 1024) { state.files.unshift({ id: ++state.seq, name: f.name, kind: 'ng', result: '✕ 使えない', text: '大きすぎます（20MB まで）。書き出しは数十KB ほどです。' }); return; }
-      var key = f.name + '|' + (f.size || (f.bytes instanceof Uint8Array ? f.bytes.length : 0) || 0);
+      var key = f.name + '|' + (f.size || (f.u8 instanceof Uint8Array ? f.u8.length : 0) || 0); // 作り物（確かめ用）は u8 に中身。File の bytes は関数（Blob.prototype.bytes）なので中身と取り違えない
       if (state.files.some(function (x) { return x.key === key && x.kind !== 'ng'; })) { same++; return; }
       var e = { id: ++state.seq, key: key, name: f.name, kind: 'reading', file: f };
       state.files.unshift(e); entries.push(e);
@@ -204,7 +204,9 @@
       var e = entries[i];
       $('intakeMsg').textContent = '読んで確かめています… ' + (i + 1) + ' / ' + entries.length;
       try {
-        var bytes = e.file.bytes instanceof Uint8Array ? e.file.bytes : new Uint8Array(await e.file.arrayBuffer()); // 新しいブラウザの File には bytes() という関数がある＝中身（Uint8Array）のときだけ使う（0.4.0a）
+        var bytes = null; try { bytes = e.file.u8 instanceof Uint8Array ? e.file.u8 : new Uint8Array(await e.file.arrayBuffer()); } catch (_) { bytes = null; }
+        var miss = R.receivedWhole(bytes, e.file.size); // 0 バイト・大きさと違う・xlsx の終わりの印が無い＝受け取れていない（壊れているとは言い切らない）
+        if (miss) { e.kind = 'ng'; e.result = '✕ 受け取れない'; e.text = miss; e.file = null; continue; }
         var exp = await R.readExport(bytes, e.name);
         var g = G.inspectSlot(exp, state.targets);
         e.g = g; e.label = g.label; e.slot = g.slot; e.outputAt = exp.outputAt || '';
@@ -300,7 +302,7 @@
   }
 
   // ---------- 描く ----------
-  function renderAll() { renderMonth(); renderFiles(); renderSlots(); renderOutputs(); renderTemplates(); renderSum(); updateCounts(); requestAnimationFrame(floatHeaders.refresh); }
+  function renderAll() { renderMonth(); renderFiles(); renderSlots(); renderOutputs(); renderTemplates(); renderUndo(); renderSum(); updateCounts(); requestAnimationFrame(floatHeaders.refresh); }
   /** 最初の画面の結論（作る月・要る書き出しがそろっているか・2つの本ができたか）と、その先へ行く札 */
   function renderSum() {
     var bar = $('sumBar'); clear(bar);
@@ -591,12 +593,125 @@
     var need = neededFor(state.month), have = need.filter(function (k) { return state.slots.data[k]; }).length;
     $('cnt-slots').textContent = need.length ? have + '/' + need.length : String(state.slots.list.length);
     $('cnt-outputs').textContent = String(state.outputs && state.outputs.ok ? Object.keys(state.outputs.books || {}).length : 0);
+    $('cnt-undo').textContent = String(isPO() ? state.slots.list.filter(function (x) { return x.ver; }).length : 0);
+  }
+
+  // ---------- ⑥ 入れた書き出しを戻す（管理者） ----------
+  //   選んだ書き出しを「入れなかったこと」にする。窓口は、いまの版（ver）が同じときだけ戻す（二度押し・入れ替わった物は何もしない）。
+  //   選び方はパソコンの一覧と同じ: 押す＝その1つだけ／Ctrl＋押す＝足す・外す／Shift＋押す＝範囲（スマホは押すたびに足す・外す）。
+  /** ⑥ の並び: ② と同じ（エリアは作る物の条件の順・部門別→惣菜・はじめの累計→月）。② に無い物（ＳＭ外・旧GS など）はそのあと */
+  function undoList() {
+    if (!state.targets || !isPO()) return [];
+    var rows = matrixRows(), areas = state.targets.areas.map(function (a) { return a.area; });
+    var GEN = ['new', 'old'], KIND = ['bumon', 'souzai', 'smgai'];
+    function rank(x) {
+      for (var i = 0; i < rows.length; i++) if (rows[i].gen === x.gen && rows[i].kind === x.kind && rows[i].area === x.area) return i;
+      var ai = areas.indexOf(x.area);
+      return 1000 + (ai < 0 ? 99 : ai) * 10 + Math.max(0, GEN.indexOf(x.gen)) * 3 + Math.max(0, KIND.indexOf(x.kind));
+    }
+    return state.slots.list.filter(function (x) { return x.ver; })
+      .map(function (x) { return { x: x, r: rank(x), p: x.from + x.to }; })
+      .sort(function (a, b) { return a.r - b.r || (a.p < b.p ? -1 : a.p > b.p ? 1 : 0); })
+      .map(function (o) { return o.x; });
+  }
+  function periodName(x) { return x.from === x.to ? mLabel(x.to) : mLabel(x.from) + '〜' + mLabel(x.to) + 'の累計'; }
+  var undoBusy = false, undoTimer = 0, undoChips = [], undoKeys = [], undoAnchor = '', lastPointer = 'mouse';
+  document.addEventListener('pointerdown', function (e) { lastPointer = e.pointerType || 'mouse'; }, { capture: true, passive: true });
+  function renderUndo() {
+    var tb = $('tUndo').tBodies[0]; clear(tb);
+    var box = $('undoPicks'); clear(box); undoChips = [];
+    var list = undoList(), have = {};
+    undoKeys = list.map(function (x) { have[x.key] = true; return x.key; });
+    state.undoPick.forEach(function (k) { if (!have[k]) state.undoPick.delete(k); });
+    // まとめて選ぶ（入っている期間だけ・押すと全部を選ぶ／もう一度で外す）
+    var groups = {};
+    list.forEach(function (x) { var p = x.from + '-' + x.to; (groups[p] = groups[p] || { name: periodName(x), keys: [] }).keys.push(x.key); });
+    Object.keys(groups).sort().forEach(function (p) {
+      var g = groups[p];
+      g.btn = el('button', { type: 'button', class: 'chip', text: g.name + 'を全部（' + g.keys.length + '）', on: { click: function () { var all = g.keys.every(function (k) { return state.undoPick.has(k); }); g.keys.forEach(function (k) { if (all) state.undoPick.delete(k); else state.undoPick.add(k); }); syncUndo(); } } });
+      undoChips.push(g); box.appendChild(g.btn);
+    });
+    if (list.length) {
+      box.appendChild(el('button', { type: 'button', class: 'chip clear', id: 'undoClear', text: '選んだ物を外す', on: { click: function () { state.undoPick.clear(); syncUndo(); } } }));
+      box.appendChild(el('span', { class: 'hint', text: '行を押して選ぶ（Ctrl＋押すで足す・外す／Shift＋押すで範囲）' }));
+    }
+    // 空になると作れなくなる月（その書き出しを要る月・旧GS の店の9月は、4〜9月−9月で作る 8月にも要る）
+    var uses = {}; monthOptions().forEach(function (ym) { neededFor(ym).forEach(function (k) { (uses[k] = uses[k] || []).push(mLabel(ym)); }); });
+    list.forEach(function (x) {
+      tb.appendChild(el('tr', { class: 'pickrow', 'data-key': x.key, on: { click: function (ev) { pickUndo(x.key, ev); } } },
+        el('td', null, el('button', { type: 'button', class: 'pick', 'aria-pressed': 'false' }, el('span', { class: 'pk', 'aria-hidden': 'true' }), el('span', { text: labelOfKey(x.key) }))),
+        el('td', { text: x.outputAt }),
+        el('td', null, x.back ? el('span', { text: '前の版に戻る（出力日時 ' + x.back + '）' }) : el('span', null, tag('warn', '空になる'), uses[x.key] ? el('span', { class: 'sub', text: uses[x.key].join('・') + 'の★が作れなくなる' }) : null)),
+        el('td', { text: x.by }),
+        el('td', { text: x.at })));
+    });
+    if (!list.length) tb.appendChild(el('tr', null, el('td', { class: 'empty', colspan: '5', text: state.targets ? '入っている書き出しはありません。' : 'ログインすると出ます。' })));
+    syncUndo();
+  }
+  function pickUndo(key, ev) {
+    if (undoBusy) return;
+    if (ev.shiftKey && undoAnchor && undoKeys.indexOf(undoAnchor) >= 0) {
+      var a = undoKeys.indexOf(undoAnchor), b = undoKeys.indexOf(key), lo = Math.min(a, b), hi = Math.max(a, b);
+      if (!(ev.ctrlKey || ev.metaKey)) state.undoPick.clear();
+      for (var i = lo; i <= hi; i++) state.undoPick.add(undoKeys[i]);
+    } else if (ev.ctrlKey || ev.metaKey || lastPointer === 'touch' || lastPointer === 'pen') {
+      if (state.undoPick.has(key)) state.undoPick.delete(key); else state.undoPick.add(key);
+      undoAnchor = key;
+    } else { state.undoPick.clear(); state.undoPick.add(key); undoAnchor = key; }
+    if (ev.shiftKey && window.getSelection) { try { window.getSelection().removeAllRanges(); } catch (_) { /* 選んだ字が無ければよい */ } }
+    syncUndo();
+  }
+  /** 選んだ物に合わせて、行の色・まとめての札・押す所の字を直す（表は描き直さない＝押した所が動かない） */
+  function syncUndo() {
+    var n = state.undoPick.size, go = $('undoGo');
+    $('tUndo').querySelectorAll('tr.pickrow').forEach(function (tr) { var on = state.undoPick.has(tr.getAttribute('data-key')); tr.classList.toggle('picked', on); var b = tr.querySelector('button.pick'); b.setAttribute('aria-pressed', on ? 'true' : 'false'); b.firstChild.textContent = on ? '✓' : ''; });
+    undoChips.forEach(function (g) { g.btn.setAttribute('aria-pressed', g.keys.every(function (k) { return state.undoPick.has(k); }) ? 'true' : 'false'); });
+    if ($('undoClear')) $('undoClear').disabled = !n;
+    clearTimeout(undoTimer); delete go.dataset.sure; // 選び直したら、確かめはやり直し
+    go.textContent = '選んだ ' + n + ' 本を、入れなかったことにする';
+    go.disabled = !n || undoBusy;
+  }
+  $('undoGo').addEventListener('click', function () {
+    var go = this, n = state.undoPick.size;
+    if (!n || undoBusy) return;
+    if (!go.dataset.sure) { go.dataset.sure = '1'; go.textContent = 'もう一度押すと戻す（' + n + ' 本）'; clearTimeout(undoTimer); undoTimer = setTimeout(function () { if (go.dataset.sure) syncUndo(); }, 4000); return; }
+    clearTimeout(undoTimer); delete go.dataset.sure;
+    undoSlots();
+  });
+  var UNDO_TAG = { back: ['ok', '戻した'], empty: ['ok', '空にした'], already: ['gray', 'もう戻っていた'], moved: ['warn', '入れ替わっていた'], ng: ['ng', '✕ 戻せない'] };
+  async function undoSlots() {
+    var items = undoList().filter(function (x) { return state.undoPick.has(x.key); }).map(function (x) { return { key: x.key, ver: x.ver }; });
+    if (!items.length) return;
+    undoBusy = true; syncUndo();
+    var msg = $('undoMsg'), res = $('undoRes'); clear(msg); clear(res); res.hidden = true;
+    msg.appendChild(el('span', { class: 'spin', 'aria-hidden': 'true' })); msg.appendChild(document.createTextNode('戻しています… ' + items.length + ' 本'));
+    var t0 = performance.now();
+    try {
+      var d = await callGAS('undoSlots', { items: items }, rid());
+      if (d.slots) setSlots(d.slots);
+      state.undoPick.clear(); state.openCell = ''; undoAnchor = '';
+      var out = d.results || [], cnt = { back: 0, empty: 0, other: 0 };
+      out.forEach(function (r) {
+        if (r.status === 'back' || r.status === 'empty') cnt[r.status]++; else cnt.other++;
+        var t = UNDO_TAG[r.status] || UNDO_TAG.ng;
+        var text = r.status === 'back' ? '前の版（出力日時 ' + r.backTo + '）に戻しました。' : r.status === 'empty' ? '空にしました（出力日時 ' + r.outputAt + ' の物を入れなかったことに）。' : (r.message || '');
+        res.appendChild(el('li', null, tag(t[0], t[1]), el('strong', { text: (r.label || String(r.key || '')) + ' ' }), el('span', { text: text })));
+      });
+      res.hidden = !out.length;
+      undoBusy = false;
+      await refresh(); // ②③ をその場で描き直す（窓口へは行かない）
+      clear(msg);
+      msg.textContent = d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '前の版に戻した ' + cnt.back + ' 本・空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。② と ③ も描き直しました。';
+      window.__yakuinUndoMs = performance.now() - t0; // 速さを測る道具が読む
+      loadLog(); // 記録は裏で読み直す（待たない）
+    } catch (e) { clear(msg); msg.textContent = e.message; }
+    finally { undoBusy = false; syncUndo(); }
   }
 
   // ---------- 確かめ用（作り物・手元の確認用サーバーだけ） ----------
   async function devFiles(dir) {
     var names = await (await fetch('/__dev/' + dir)).json(); var files = [];
-    for (var i = 0; i < names.length; i++) { var b = new Uint8Array(await (await fetch('/__dev/' + dir + '/' + encodeURIComponent(names[i]))).arrayBuffer()); files.push({ name: names[i], size: b.length, bytes: b }); }
+    for (var i = 0; i < names.length; i++) { var b = new Uint8Array(await (await fetch('/__dev/' + dir + '/' + encodeURIComponent(names[i]))).arrayBuffer()); files.push({ name: names[i], size: b.length, u8: b }); }
     return files;
   }
   /** 作り物を段に分けて入れる: first＝4〜8月の累計（と足す店）／months＝9月から／stop＝止まる場面 */
@@ -605,7 +720,7 @@
     if (stage !== 'stop') {
       var pick = [];
       for (var i = 0; i < files.length; i++) {
-        var exp = await R.readExport(files[i].bytes, files[i].name); var id = S.identify(exp, state.targets);
+        var exp = await R.readExport(files[i].u8, files[i].name); var id = S.identify(exp, state.targets);
         var isFirst = id.slot.span === 'first' || (state.targets.extra || []).some(function (e) { return e.area === id.slot.area; });
         if ((stage === 'first') === isFirst) pick.push(files[i]);
       }
@@ -702,7 +817,7 @@
         var allow = ALLOW[name];
         if (!allow) { clean(n, out); return; } // 知らないタグは中の字だけ残す
         var e = n.namespaceURI === 'http://www.w3.org/2000/svg' ? document.createElementNS('http://www.w3.org/2000/svg', name) : document.createElement(name);
-        allow.forEach(function (a) { if (n.hasAttribute(a)) { var v = n.getAttribute(a); if (a === 'data-go' && !/^(intake|slots|outputs|templates|log)$/.test(v)) return; if (a === 'type' && v !== 'button') return; e.setAttribute(a, v); } });
+        allow.forEach(function (a) { if (n.hasAttribute(a)) { var v = n.getAttribute(a); if (a === 'data-go' && !/^(intake|slots|outputs|templates|log|undo)$/.test(v)) return; if (a === 'type' && v !== 'button') return; e.setAttribute(a, v); } });
         clean(n, e); out.appendChild(e);
       });
     }

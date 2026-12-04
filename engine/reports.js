@@ -117,6 +117,19 @@
     return exp;
   }
 
-  var api = { readExport: readExport, parseCondition: parseCondition, norm: norm };
+  /**
+   * ブラウザから受け取った中身が丸ごとか（読んだ長さが 0・ファイルの大きさと違う・xlsx〈zip〉の終わりの印が無い）。
+   * 足りなければ人に見せる字を返す（'' は丸ごと）。壊れているとは言い切らない（アプリの中のブラウザが中身を渡さないことがある）。
+   */
+  var NOT_RECEIVED = 'ブラウザからファイルの中身を受け取れませんでした。いつもの Edge か Chrome で開いて入れ直してください（アプリの中のブラウザでは読めないことがあります）。';
+  function receivedWhole(bytes, size) {
+    var n = bytes && typeof bytes.length === 'number' ? bytes.length : 0;
+    if (!n) return NOT_RECEIVED;
+    if (typeof size === 'number' && size > 0 && n !== size) return NOT_RECEIVED;
+    for (var i = n - 22; i >= Math.max(0, n - 65557); i--) if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 5 && bytes[i + 3] === 6) return '';
+    return NOT_RECEIVED;
+  }
+
+  var api = { readExport: readExport, parseCondition: parseCondition, norm: norm, receivedWhole: receivedWhole, NOT_RECEIVED: NOT_RECEIVED };
   if (isNode) module.exports = api; else root.YakuinReports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

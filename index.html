@@ -33,6 +33,7 @@
     <li><a href="#outputs" data-sec="outputs"><span>③ できあがり（2つの本）</span><span class="cnt" id="cnt-outputs">0</span></a></li>
     <li class="po-only" hidden><a href="#templates" data-sec="templates"><span>④ ひな形（管理者）</span><span class="cnt" id="cnt-templates">0</span></a></li>
     <li class="po-only" hidden><a href="#log" data-sec="log"><span>⑤ 記録（管理者）</span></a></li>
+    <li class="po-only" hidden><a href="#undo" data-sec="undo"><span>⑥ 入れた書き出しを戻す（管理者）</span><span class="cnt" id="cnt-undo">0</span></a></li>
   </ol>
   <p class="note">書き出しの数は、決まった方だけが開ける窓口のブックに覚えます。公開の場所（GitHub）には数を置きません。</p>
   <p class="note build" id="build"></p>
@@ -94,7 +95,7 @@
 
   <section class="screen" id="templates" aria-labelledby="h-templates" hidden>
     <h2 id="h-templates"><span class="step">④</span> ひな形（管理者だけ）</h2>
-    <p class="lead">2つの本のひな形（手作りの見本から作った1枚のシートの形・6 エリアに写して使う）です。見本を入れると、見本の数で作り直して全部のセルが同じかを数え、同じときだけ入れ替えます。前のひな形は残ります。</p>
+    <p class="lead">2つの本のひな形（手作りの見本から作った1枚のシートの形・6 エリアに写して使う）です。最初から2つ入っています。見本を入れると、見本の数で作り直して全部のセルが同じかを数え、同じときだけ入れ替えます。前のひな形は残ります。</p>
     <div class="tools"><button type="button" class="btn" id="pickSample">見本を入れて確かめる</button><input type="file" id="sampleFile" accept=".xlsx" hidden><span class="msg" id="tplMsg" aria-live="polite"></span></div>
     <div id="tplCheck"></div>
     <div class="tbl"><table class="t" id="tTpl"><thead><tr><th>作る物</th><th>見本</th><th>見本の月</th><th>値のセル</th><th>入れた人・日時</th></tr></thead><tbody></tbody></table></div>
@@ -105,6 +106,15 @@
     <p class="lead">だれが・いつ・どの書き出しを入れた（入れ替えた・消した）か、2つの本を作って保存したかです。</p>
     <div class="tools"><button type="button" class="btn sm" id="loadLog">読み直す</button><span class="msg" id="logMsg" aria-live="polite"></span></div>
     <div class="tbl"><table class="t" id="tLog"><thead><tr><th>時刻</th><th>メール</th><th>操作</th><th>期間</th><th>作る物</th><th>エリア</th><th class="wrap">中身</th><th>行・セル</th><th>確かめ</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="screen" id="undo" aria-labelledby="h-undo" hidden>
+    <h2 id="h-undo"><span class="step">⑥</span> <span>入れた書き出しを戻す<span class="nw">（管理者だけ）</span></span></h2>
+    <p class="lead">選んだ書き出しを、入れなかったことにします。前の版があれば前の版に、無ければ空に戻ります（窓口には「入れなかった」として残ります）。</p>
+    <div class="chips" id="undoPicks" role="group" aria-label="まとめて選ぶ"></div>
+    <div class="tools"><button type="button" class="btn del" id="undoGo" disabled>選んだ 0 本を、入れなかったことにする</button><span class="msg" id="undoMsg" aria-live="polite"></span></div>
+    <ul class="undores" id="undoRes" hidden></ul>
+    <div class="tbl"><table class="t" id="tUndo"><thead><tr><th>置き場（選ぶ）</th><th>出力日時（いま）</th><th>戻すと</th><th>入れた人</th><th>入れた日時</th></tr></thead><tbody></tbody></table></div>
   </section>
   <p class="ai-note">生成物の作成にAIを利用しています。</p>
 </main>

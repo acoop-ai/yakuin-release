@@ -126,6 +126,23 @@ tr.detailrow > td { background: #f6fbf7 !important; position: static !important;
 .detail { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13px; padding: 2px 4px; }
 .detail strong { font-size: 14px; }
 .btn.del { border-color: var(--ng); color: var(--ng); }
+/* ⑥ 入れた書き出しを戻す: まとめて選ぶ札・選んだ行・結果 */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 10px; }
+.chip { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--brand); background: #fff; color: var(--brand); font-size: 13px; font-weight: 600; }
+.chip[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.chip.clear { border-color: #94a3b8; color: var(--sub); }
+.chips .hint { font-size: 13px; color: var(--sub); }
+table.t tr.pickrow { cursor: pointer; user-select: none; -webkit-user-select: none; }
+table.t tr.pickrow:hover td { background: #f3f7fc; }
+table.t tr.pickrow.picked td, table.t tr.pickrow.picked > :first-child { background: var(--warn-bg); }
+button.pick { display: inline-flex; align-items: center; gap: 8px; min-height: 30px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+button.pick .pk { flex: 0 0 auto; width: 20px; height: 20px; border-radius: 4px; border: 2px solid #64748b; background: #fff; color: #fff; font-size: 13px; font-weight: 700; line-height: 16px; text-align: center; }
+button.pick[aria-pressed="true"] .pk { background: var(--ng); border-color: var(--ng); }
+.undores { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.undores[hidden] { display: none; }
+.undores li { white-space: normal; }
+#h-undo { flex-wrap: nowrap; }
+#h-undo .nw { display: inline-block; white-space: nowrap; } /* 狭い画面で「け」だけが次の行に落ちない（括弧ごと送る） */
 .needline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; font-size: 14px; }
 .needline .tag { font-size: 13px; line-height: 24px; padding: 0 10px; font-weight: 700; }
 .needline .missnames { color: var(--ng); font-size: 13px; }
@@ -275,6 +292,7 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
 .g-bar { fill: #d6dde6; stroke: none; } .g-barb { fill: #94a3b8; } .g-blank { fill: #fff; stroke: #cbd5e1; stroke-dasharray: 4 3; }
 .guide .gbody details { margin: 6px 0; } .guide .gbody summary { cursor: pointer; color: var(--brand); font-weight: 600; min-height: 32px; }
 .g-ngbox { fill: #fdecea; stroke: #b42318; stroke-width: 1.5; }
+.g-pick { fill: #fff6e0; stroke: none; } .g-pk { fill: #b42318; stroke: #b42318; stroke-width: 2; } .g-pk0 { fill: #fff; stroke: #64748b; stroke-width: 2; } .g-delbtn { fill: #fff; stroke: #b42318; stroke-width: 1.5; }
 .guide .gbody p.g-ai { font-size: 11px; color: #94a3b8; text-align: right; margin: 18px 0 0; max-width: none; }
 .g-go button { height: 36px; border-radius: 8px; border: 1px solid var(--brand); background: #fff; color: var(--brand); padding: 0 12px; font-weight: 600; }
 
@@ -290,6 +308,7 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
   header.top select { max-width: 92px; font-size: 13px; }
   aside.side .mlogout { display: block; }
   table.t tr > :first-child { max-width: 42vw; white-space: normal; word-break: break-all; }
+  #tUndo tr > :first-child { min-width: 40vw; word-break: normal; }
   aside.side { width: 260px; transform: translateX(-100%); transition: transform .2s; box-shadow: 2px 0 8px rgba(0,0,0,.2); }
   aside.side.open { transform: none; }
   main { padding: calc(var(--bar) + 12px) 10px 60px; }
