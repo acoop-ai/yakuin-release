@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; connect-src 'self' https://script.google.com https://script.googleusercontent.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-src https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>役員資料（販売実績表）</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top" role="banner">
+  <button type="button" class="hb menu" id="menu" aria-controls="side" aria-expanded="false">☰ 目次</button>
+  <div class="nav">
+    <button type="button" class="hb" id="back" disabled title="ひとつ前に見ていた所へ戻る">← <span class="long">ひとつ前に</span>戻る</button>
+    <button type="button" class="hb" id="totop" title="いちばん上へ">↑ TOP</button>
+  </div>
+  <div class="name">役員資料（販売実績表）</div>
+  <div class="right">
+    <div class="month"><label for="month">作る月</label><select id="month" aria-label="作る月"></select></div>
+    <button type="button" class="hb" id="guideBtn" aria-haspopup="dialog" aria-label="？ 利用ガイド" title="利用ガイド">？ <span class="long">利用ガイド</span></button>
+    <span class="who" id="who"></span>
+    <button type="button" class="hb" id="logout" hidden>ログアウト</button>
+  </div>
+</header>
+
+<aside class="side" id="side" aria-label="画面の目次">
+  <h2>画面</h2>
+  <ol id="tree">
+    <li><a href="#intake" data-sec="intake"><span>① 書き出しを入れる</span><span class="cnt" id="cnt-intake">0</span></a></li>
+    <li><a href="#slots" data-sec="slots"><span>② 入っている書き出し</span><span class="cnt" id="cnt-slots">0</span></a></li>
+    <li><a href="#outputs" data-sec="outputs"><span>③ できあがり（2つの本）</span><span class="cnt" id="cnt-outputs">0</span></a></li>
+    <li class="po-only" hidden><a href="#templates" data-sec="templates"><span>④ ひな形（管理者）</span><span class="cnt" id="cnt-templates">0</span></a></li>
+    <li class="po-only" hidden><a href="#log" data-sec="log"><span>⑤ 記録（管理者）</span></a></li>
+  </ol>
+  <p class="note">書き出しの数は、決まった方だけが開ける窓口のブックに覚えます。公開の場所（GitHub）には数を置きません。</p>
+  <p class="note build" id="build"></p>
+  <div class="mlogout"><span class="who" id="who2"></span> <button type="button" class="btn sm" id="logout2">ログアウト</button></div>
+</aside>
+
+<main id="main">
+  <div class="verbar" id="verBar" role="status" hidden></div>
+  <div class="sumbar" id="sumBar" aria-live="polite" hidden></div>
+  <section class="screen" id="intake" aria-labelledby="h-intake">
+    <h2 id="h-intake"><span class="step">①</span> 書き出しを入れる</h2>
+    <p class="lead">GS の帳票 06-2 の書き出しを、何本でもまとめて入れます。名前は何でもかまいません（中身でエリア・部門別か惣菜か・月を見分けます）。</p>
+    <div class="row">
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="書き出しを選ぶ（ここへドラッグでも入れられます）">
+        <div class="big">ここへドラッグ</div>
+        <div class="small">確かめが全部 ✓ の書き出しだけ、窓口に覚えます</div>
+        <button type="button" class="btn main" id="pick">ファイルを選ぶ</button>
+        <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
+        <div class="dev" id="devBox" hidden>
+          <button type="button" class="btn sm" id="devFirst">確かめ用: 作り物の 4〜8月</button>
+          <button type="button" class="btn sm" id="devMonths">確かめ用: 作り物の 9・10月</button>
+          <button type="button" class="btn sm" id="devStop">確かめ用: 止まる場面</button>
+        </div>
+      </div>
+      <figure class="flow" aria-label="入れてから2つの本ができるまで">
+        <ol>
+          <li><strong>見分ける</strong><span>エリア・部門別か惣菜か・4〜8月の累計か1か月分か</span></li>
+          <li><strong>確かめる</strong><span>月が終わってからの書き出しか・合計が合うか（✕ は入れない）</span></li>
+          <li><strong>覚える</strong><span>同じ物は入れ直さない・古い物は聞く・新しい物は入れ替えて違いを出す</span></li>
+          <li><strong>作る</strong><span>そろった月から ③ に2つの本（6エリアのシート）</span></li>
+        </ol>
+      </figure>
+    </div>
+    <div class="tools"><button type="button" class="btn sm" id="clear" disabled>この一覧を空にする</button><span class="msg" id="intakeMsg" aria-live="polite"></span></div>
+    <div class="tbl"><table class="t" id="tFiles"><thead><tr><th>ファイル</th><th>見分けた置き場</th><th>結果</th><th class="wrap">中身（違う所・変わった所）</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="screen" id="slots" aria-labelledby="h-slots">
+    <h2 id="h-slots"><span class="step">②</span> 入っている書き出し <span class="tag gray" id="fyLabel"></span></h2>
+    <p class="lead">エリアと月の表です。<span class="mk-have">✓</span> 入っている・<span class="mk-miss">✕ 要る</span> 作る月に足りない・<span class="mk-none">未</span> まだ要らない。✓ を押すと、出力日時と入れた人がその行の下に出ます。</p>
+    <p class="needline" id="needLine"></p>
+    <div class="tbl fit"><table class="t matrix" id="tSlots"><thead></thead><tbody></tbody></table></div>
+    <div class="tools"><button type="button" class="btn sm" id="copyReq">頼む文を写す</button><span class="msg" id="slotsMsg" aria-live="polite"></span></div>
+    <details class="later" id="laterBox"><summary id="laterSum">あとで使う書き出し</summary>
+      <div class="tbl"><table class="t" id="tLater"><thead><tr><th>置き場</th><th>出力日時</th><th>入れた人・日時</th><th>行</th></tr></thead><tbody></tbody></table></div>
+    </details>
+  </section>
+
+  <section class="screen" id="outputs" aria-labelledby="h-outputs">
+    <h2 id="h-outputs"><span class="step">③</span> できあがり（2つの本） <span class="tag gray" id="outMonth"></span></h2>
+    <p class="lead">部門別と惣菜の2つの Excel です。どちらも 6 エリアのシート（首都圏から東日本まで）。作る月は、上の帯の「作る月」で選びます。</p>
+    <p class="speedline" id="speedLine" hidden></p>
+    <div class="req" id="reqCards"></div>
+    <div class="tools">
+      <button type="button" class="btn main" id="saveAll" disabled>2つとも保存</button>
+      <span class="msg" id="outMsg" aria-live="polite"></span>
+    </div>
+  </section>
+
+  <section class="screen" id="templates" aria-labelledby="h-templates" hidden>
+    <h2 id="h-templates"><span class="step">④</span> ひな形（管理者だけ）</h2>
+    <p class="lead">2つの本のひな形（手作りの見本から作った1枚のシートの形・6 エリアに写して使う）です。見本を入れると、見本の数で作り直して全部のセルが同じかを数え、同じときだけ入れ替えます。前のひな形は残ります。</p>
+    <div class="tools"><button type="button" class="btn" id="pickSample">見本を入れて確かめる</button><input type="file" id="sampleFile" accept=".xlsx" hidden><span class="msg" id="tplMsg" aria-live="polite"></span></div>
+    <div id="tplCheck"></div>
+    <div class="tbl"><table class="t" id="tTpl"><thead><tr><th>作る物</th><th>見本</th><th>見本の月</th><th>値のセル</th><th>入れた人・日時</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section class="screen" id="log" aria-labelledby="h-log" hidden>
+    <h2 id="h-log"><span class="step">⑤</span> 記録（管理者だけ）</h2>
+    <p class="lead">だれが・いつ・どの書き出しを入れた（入れ替えた・消した）か、2つの本を作って保存したかです。</p>
+    <div class="tools"><button type="button" class="btn sm" id="loadLog">読み直す</button><span class="msg" id="logMsg" aria-live="polite"></span></div>
+    <div class="tbl"><table class="t" id="tLog"><thead><tr><th>時刻</th><th>メール</th><th>操作</th><th>期間</th><th>作る物</th><th>エリア</th><th class="wrap">中身</th><th>行・セル</th><th>確かめ</th></tr></thead><tbody></tbody></table></div>
+  </section>
+  <p class="ai-note">生成物の作成にAIを利用しています。</p>
+</main>
+
+<div class="overlay" id="loginBox" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+  <div class="login">
+    <h1 id="loginTitle">役員資料（販売実績表）</h1>
+    <p>会社のアカウントでログインしてください。</p>
+    <div class="accounts" id="accounts"></div>
+    <p class="err" id="loginErr" role="alert"></p>
+  </div>
+</div>
+
+<div class="overlay" id="guideBox" role="dialog" aria-modal="true" aria-labelledby="guideTitle" hidden>
+  <div class="guide">
+    <div class="gbar"><h2 id="guideTitle">役員資料（販売実績表）利用ガイド</h2><button type="button" id="guideClose">← 戻る（閉じる）</button></div>
+    <div class="gin"><nav id="guideNav" aria-label="利用ガイドの目次"></nav><div class="gbody" id="guideBody" tabindex="0"><p class="empty">読み込み中…</p></div></div>
+  </div>
+</div>
+<div class="busy" id="busy" hidden><span class="spin"></span><span id="busyText">読み込み中…</span></div>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="config.js"></script>
+<script src="engine/zip.js"></script>
+<script src="engine/xlsx.js"></script>
+<script src="engine/formula.js"></script>
+<script src="engine/kinds.js"></script>
+<script src="engine/reports.js"></script>
+<script src="engine/addup.js"></script>
+<script src="engine/slots.js"></script>
+<script src="engine/gate.js"></script>
+<script src="engine/build.js"></script>
+<script src="engine/layout.js"></script>
+<script src="engine/books.js"></script>
+<script src="engine/stars.js"></script>
+<script src="engine/template.js"></script>
+<script src="engine/compare.js"></script>
+<script src="login.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
