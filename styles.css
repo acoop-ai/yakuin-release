@@ -147,9 +147,6 @@ button.pick[aria-pressed="true"] .pk { background: var(--ng); border-color: var(
 .needline .tag { font-size: 13px; line-height: 24px; padding: 0 10px; font-weight: 700; }
 .needline .missnames { color: var(--ng); font-size: 13px; }
 .mk-have { color: var(--ok); font-weight: 700; } .mk-miss { color: var(--ng); font-weight: 700; } .mk-none { color: #64748b; font-weight: 700; }
-details.later { margin-top: 6px; }
-details.later > summary { cursor: pointer; color: var(--brand); font-weight: 600; min-height: 32px; }
-details.later[hidden] { display: none; }
 /* できあがり: 2つの本を横に並べる（シートごとの数の小さな表） */
 .req .reqcard { width: auto; flex: 1 1 460px; max-width: 640px; }
 .tbl.mini { margin: 4px 0 6px; }
@@ -171,6 +168,52 @@ details.notes > summary { cursor: pointer; font-weight: 600; }
 .sumbar .tag { font-size: 13px; line-height: 26px; padding: 0 10px; font-weight: 700; }
 aside.side .note.build { color: #64748b; }
 .ai-note { font-size: 11px; color: #94a3b8; text-align: right; margin: 8px 0 0; }
+
+/* 0.4.2: 上の帯の ①新分類／②旧分類（作る月の横・選んでいる方を白の面で） */
+header.top .gen { display: inline-flex; border: 1px solid rgba(255,255,255,.7); border-radius: 8px; overflow: hidden; }
+header.top .gen .gb { height: 32px; padding: 0 10px; border: 0; background: transparent; color: #fff; font-size: 14px; font-weight: 600; }
+header.top .gen .gb + .gb { border-left: 1px solid rgba(255,255,255,.7); }
+header.top .gen .gb[aria-pressed="true"] { background: #fff; color: var(--brand); }
+header.top .gen .gb:hover:not([aria-pressed="true"]) { background: rgba(255,255,255,.14); }
+header.top .gen .gs { display: none; }
+.sumbar .gn { font-size: 14px; color: var(--brand); }
+/* ② 入っている書き出し: 升は ✓／✕／空 だけ */
+table.matrix th.c .cm { display: block; }
+table.matrix th.c .cs { display: block; font-size: 11px; font-weight: 600; color: var(--sub); }
+table.matrix th.c, table.matrix td.c { min-width: 88px; }
+table.matrix .cell { min-width: 56px; min-height: 36px; }
+table.matrix .cell.miss { font-size: 15px; }
+/* ③ 保存の札（新旧 × 部門別・惣菜） */
+.savegrid { display: grid; grid-template-columns: max-content repeat(2, minmax(0, 460px)); justify-content: start; gap: 6px 10px; align-items: stretch; margin: 4px 0 8px; max-width: 100%; }
+.savegrid[hidden] { display: none; }
+.savegrid .sg-h { font-size: 13px; font-weight: 700; color: var(--sub); align-self: end; padding: 0 2px; }
+.savegrid .sg-r { font-size: 14px; font-weight: 700; align-self: center; padding: 0 10px 0 2px; white-space: nowrap; }
+.savegrid .sg-r.cur { color: var(--brand); }
+.savegrid .sg-c { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; min-width: 0; }
+.savegrid .sg-c.cur { border: 2px solid #8aa6c8; background: #f3f7fc; }
+.savegrid .sg-c .fname { font-size: 12px; color: var(--sub); word-break: break-all; }
+.savegrid .sg-c .btn { flex: 0 0 auto; }
+#outNotes:empty { display: none; }
+#outNotes { margin: 0 0 10px; }
+/* ③ の表（作った本を Excel と同じ見た目で）: 本の切り替え＋シートのタブ */
+.xlbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 6px 0 6px; }
+.xlbar[hidden] { display: none; }
+.xlbar .seg, .xlbar .sheets { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.xlbar .tb { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 14px; }
+.xlbar .tb[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 700; }
+.xlbar .tb:hover:not([aria-pressed="true"]) { background: var(--brand-weak); }
+.xlbar .sheets .tb { border-radius: 8px 8px 0 0; border-bottom-width: 3px; }
+.tbl.xlwrap { border-radius: 4px; }
+.tbl.xlwrap[hidden] { display: none; }
+table.xl { border-collapse: separate; border-spacing: 0; table-layout: fixed; background: #fff; color: #000; font-family: "ＭＳ Ｐゴシック", "MS PGothic", "Yu Gothic UI", "Meiryo", sans-serif; line-height: 1.15; }
+table.xl td { padding: 0 3px; white-space: nowrap; overflow: hidden; box-sizing: border-box; }
+table.xl td.ov { overflow: visible; position: relative; }
+table.xl .sp { position: absolute; top: 0; bottom: 0; display: flex; padding: 0 3px; overflow: hidden; white-space: nowrap; box-sizing: border-box; pointer-events: none; }
+table.xl .sp.l { left: 0; } table.xl .sp.r { right: 0; justify-content: flex-end; }
+table.xl .sp.vb { align-items: flex-end; } table.xl .sp.vc { align-items: center; } table.xl .sp.vt { align-items: flex-start; }
+table.xl td.fz { position: sticky; z-index: 2; }
+table.xl td.n { font-variant-numeric: tabular-nums; }
+.fh.fhx { box-shadow: 0 2px 4px rgba(0,0,0,.12); }
 
 /* 3つの入れ先（今月の単月・前月の★2つ）: PC では横に3つ並べる */
 .slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 6px 0 12px; }
@@ -305,7 +348,13 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
   header.top button.menu { display: inline-block; }
   header.top button.hb { padding: 0 7px; font-size: 13px; }
   header.top .hb .long { display: none; }
-  header.top select { max-width: 92px; font-size: 13px; }
+  header.top select { max-width: 84px; font-size: 13px; }
+  header.top .gen .gb { padding: 0 7px; font-size: 13px; }
+  header.top .gen .gl { display: none; } header.top .gen .gs { display: inline; }
+  .savegrid { grid-template-columns: minmax(0, 1fr); }
+  .savegrid .sg-r { padding: 6px 2px 0; }
+  .savegrid .sg-h { display: none; }
+  .savegrid .sg-c { flex-wrap: wrap; gap: 4px 8px; }
   aside.side .mlogout { display: block; }
   table.t tr > :first-child { max-width: 42vw; white-space: normal; word-break: break-all; }
   #tUndo tr > :first-child { min-width: 40vw; word-break: normal; }
@@ -324,5 +373,13 @@ table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
   .guide nav { display: flex; gap: 6px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px; }
   .guide nav a { flex: 0 0 auto; white-space: nowrap; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); }
   .guide .gbody { padding: 6px 12px 30px; }
+}
+/* 0.4.2: 幅 420 より狭いとき、上の帯に ①新／②旧 が入るように、目次・戻るを記号だけに */
+@media (max-width: 420px) {
+  header.top { gap: 4px; padding: 0 6px; }
+  header.top .hb .mid { display: none; }
+  header.top button.hb { padding: 0 6px; }
+  header.top select { max-width: 78px; }
+  header.top .gen .gb { padding: 0 6px; }
 }
 @media print { header.top, aside.side, .tools, .drop, .overlay { display: none !important; } main { margin: 0; padding: 0; } }

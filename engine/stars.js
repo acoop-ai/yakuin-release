@@ -6,6 +6,11 @@
 //   - 惣菜: 見本の3行（惣菜＝温惣菜＋冷惣菜・米飯・惣菜資材）。北東北・宮城・山形は惣菜の書き出し（店を絞る）、首都圏・北関東は部門別の書き出しの惣菜の行、
 //     東日本は5エリアの惣菜の和（見本の東日本の店の並びと同じ）。足す店のあるエリアには、その店の惣菜の行（旧GS の 惣菜・米飯・惣菜資材）を足す
 //   - 閉店の月より前の月の★の足す店は、閉店の月までの累計から閉店の月を引いて出す（例: 9月閉店なら 8月＝4〜9月 − 9月）
+//   ②旧分類（gen 'old'）の★（設計 §3・見本と同じ旧の 40 行・ひな形の行を組み直さない）:
+//   - 部門別: 旧GS の4〜8月の累計（足す店を含む）＋ 9月からは新GS の月を旧の行へ置き換えて足す（OLD_FROM_NEW）＋ ＳＭ外 の2行（SMGAI_TO_OLD）＋ 足す店の閉店の月まで（旧GS・旧の行のまま）
+//     新旧で中身が動いた行（MOVED の8行）は、9月から空にして、部門の計に入れる（部門の計の行は、式でなく足した値）
+//   - 惣菜: ①と同じ3行。4〜8月は旧GS（惣菜の行のまま）、9月からは新GS（惣菜＝温惣菜＋冷惣菜）
+//   - 置き換えの表に無い新の行に数が入ったら、作らずに止める（入れる先を決めてから作る）
 (function (root) {
   'use strict';
   var isNode = typeof module !== 'undefined' && module.exports;
@@ -22,6 +27,36 @@
   var KEY = function (g, i) { return norm(g) + '|' + norm(i); };
   var SOUZAI_MAP = {}; SOUZAI_MAP[KEY('惣菜', '惣菜')] = [KEY('惣菜', '温惣菜'), KEY('惣菜', '冷惣菜')];
   var GEN_FILE = { 'new': '新分類', old: '旧分類' };
+  // ②旧分類: 旧の行 ← 9月からの新GS の行（設計 §3 の置き換えの表。4〜8月の新旧を行ごとに比べて、店の集まりが同じエリアで1円まで同じ＝2026-12-05）
+  var OLD_FROM_NEW = [
+    ['農産', '野菜', [['青果', '野菜']]], ['農産', '果実', [['青果', '果実']]], ['農産', '生花', [['青果', '生花']]],
+    ['農産', '生産者', [['青果', '生産者１'], ['青果', '生産者'], ['青果', '生産者１０％'], ['青果', 'あいち生産者'], ['青果', 'あいち生産者１０％']]],
+    ['農産', '農産資材', [['青果', '青果資材'], ['青果', '青果資材８％']]],
+    ['畜産', '加工肉', [['精肉', '加工品']]], ['畜産', '畜産資材', [['精肉', '精肉資材'], ['精肉', '精肉資材８％']]],
+    ['水産', '水産テナント', [['水産', '水産テナント']]], ['水産', '水産資材', [['水産', '水産資材'], ['水産', '水産資材８％']]],
+    ['惣菜', '惣菜', [['惣菜', '温惣菜'], ['惣菜', '冷惣菜']]], ['惣菜', '米飯', [['惣菜', '米飯']]], ['惣菜', '惣菜テナント', [['惣菜', '惣菜テナント']]],
+    ['惣菜', '仕出し', [['惣菜', '仕出し']]], ['惣菜', '惣菜資材', [['惣菜', '惣菜資材']]],
+    ['日配', '洋日配', [['日配', '洋日配']]], ['日配', '冷凍食品', [['日配', '冷凍食品']]], ['日配', 'アイス', [['日配', 'アイス']]], ['日配', 'パン', [['日配', 'パン']]], ['日配', 'たまご', [['日配', 'たまご']]],
+    ['一食', '一食', [['一般食品', '一般食品'], ['一般食品', '酒８％']]], ['一食', '米', [['一般食品', '米']]], ['一食', '酒', [['一般食品', '酒']]],
+    ['菓子', '菓子', [['菓子', '菓子']]],
+    ['日雑', '日雑', [['日雑', '日雑'], ['日雑', '日雑非課税'], ['日雑', '日雑８％'], ['日雑', '均一雑貨'], ['日雑', '均一雑貨８％']]],
+    ['その他１', 'その他（内税）', [['その他', 'その他（内税）']]], ['その他１', 'その他（外税）', [['その他', 'その他（外税）']]], ['その他１', 'たばこ', [['その他', 'たばこ']]],
+    ['その他１', '非課税', [['その他', 'その他非課税'], ['その他', '切手・はがき']]],
+    ['その他２', 'ベーカリー', [['惣菜', 'ベーカリー']]], ['その他２', '駅弁', [['惣菜', '駅弁']]]
+  ];
+  // ＳＭ外 から入れる行（新GS の SM に無い2つ）。GS の行の名前は「ベーカリテナントー」（直ったときのために正しい字も）
+  var SMGAI_TO_OLD = [['その他２', 'ベーカリー', [['ＳＭ外', 'ベーカリテナントー'], ['ＳＭ外', 'ベーカリーテナント']]], ['惣菜', '群馬食材', [['ＳＭ外', '群馬食材']]]];
+  // 新旧で中身が動いた行: 9月から空にして、部門の計に入れる（部門の計＝旧の部門の全部の行＋新の部門の全部の行）
+  var MOVED = [
+    { group: '畜産', blank: ['牛肉', '豚肉', '鶏肉', 'その他精肉'], from: '精肉' },
+    { group: '水産', blank: ['鮮魚', '塩干'], from: '水産' },
+    { group: '日配', blank: ['水物', '練物'], from: '日配' }
+  ];
+  function mapOf(list) { var m = {}; list.forEach(function (x) { m[KEY(x[0], x[1])] = x[2].map(function (y) { return KEY(y[0], y[1]); }); }); return m; }
+  var OLD_MAP = mapOf(OLD_FROM_NEW), SMGAI_MAP = mapOf(SMGAI_TO_OLD);
+  var BLANK = {}; MOVED.forEach(function (m) { m.blank.forEach(function (i) { BLANK[KEY(m.group, i)] = true; }); });
+  var KNOWN_NEW = {}; OLD_FROM_NEW.forEach(function (x) { x[2].forEach(function (y) { KNOWN_NEW[KEY(y[0], y[1])] = true; }); });
+  var POOL_FROM = {}; MOVED.forEach(function (m) { POOL_FROM[norm(m.from)] = true; });
 
   function fail(msg) { var e = new Error(msg); e.userMessage = msg; return e; }
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
@@ -62,27 +97,40 @@
     if (!sp.ok) return { tables: [], missing: [sp.why], needed: [] };
     var a = S.areaSpec(targets, area);
     var out = { tables: [], missing: [], needed: [] };
-    function need(kind, ar, from, to, label) {
-      var k = slotKey(gen, kind, ar, from, to), rec = stored[k];
+    // sgen: その書き出しの新旧（②旧分類でも、9月からは新GS の書き出しを使う）
+    function need(sgen, kind, ar, from, to, label) {
+      var k = slotKey(sgen, kind, ar, from, to), rec = stored[k];
       out.needed.push(k);
-      if (!rec) { out.missing.push(ar + '・' + S.KIND_LABEL[kind] + '・' + (from === to ? monthLabel(to) : monthLabel(from) + '〜' + monthLabel(to)) + '（' + S.GEN_LABEL[gen] + '）'); return null; }
-      return { label: ar + ' ' + label, rows: rowsOfSlot(rec) };
+      if (!rec) { out.missing.push(ar + '・' + S.KIND_LABEL[kind] + '・' + (from === to ? monthLabel(to) : monthLabel(from) + '〜' + monthLabel(to)) + '（' + S.GEN_LABEL[sgen] + '）'); return null; }
+      return { label: ar + ' ' + label, rows: rowsOfSlot(rec), src: sgen === 'old' ? 'old' : (kind === 'smgai' ? 'smgai' : 'new') };
     }
+    function put(t, total, map, keep) { if (!t) return; t.total = total; if (map) t.map = map; if (keep) t.keepMapped = true; out.tables.push(t); }
+    var firstLabel = monthLabel(sp.from) + '〜' + monthLabel(sp.firstTo);
     function areaTables(ar, kind, total, map) {
-      [[sp.from, sp.firstTo, monthLabel(sp.from) + '〜' + monthLabel(sp.firstTo)]].concat(sp.months.map(function (m) { return [m, m, monthLabel(m)]; })).forEach(function (p) {
-        var t = need(kind, ar, p[0], p[1], p[2]);
-        if (t) { t.total = total; if (map) t.map = map; out.tables.push(t); }
+      put(need('new', kind, ar, sp.from, sp.firstTo, firstLabel), total, map);
+      sp.months.forEach(function (m) { put(need('new', kind, ar, m, m, monthLabel(m)), total, map); });
+    }
+    // ②旧分類: 4〜8月は旧GS（旧の行のまま）・9月からは新GS を旧の行へ（部門別は ＳＭ外 の2行も）
+    function oldTables(ar, kind, total) {
+      put(need('old', kind, ar, sp.from, sp.firstTo, firstLabel), total, null);
+      sp.months.forEach(function (m) {
+        put(need('new', kind, ar, m, m, monthLabel(m)), total, product === 'bumon' ? OLD_MAP : SOUZAI_MAP);
+        if (product === 'bumon') put(need('new', 'smgai', ar, m, m, monthLabel(m) + '（ＳＭ外）'), 'sum', SMGAI_MAP, true);
       });
     }
     function extraTables(prodKind) {
       (targets.extra || []).forEach(function (e) {
         if ((e.sheets || []).indexOf(area) < 0) return;
         var eFirstTo = String(period.fy) + e.firstTo;
+        if (gen === 'old') { // 旧GS の4〜8月の累計に、閉じた店も入っている → 9月から閉店の月まで（旧の行のまま）
+          sp.months.forEach(function (m) { if (m <= eFirstTo) put(need(e.gen, 'bumon', e.area, m, m, monthLabel(m)), prodKind === 'souzai' ? 'sum' : 'row', null); });
+          return;
+        }
         var mk = function (from, to, sign, label) {
           var k = slotKey(e.gen, 'bumon', e.area, from, to), rec = stored[k];
           out.needed.push(k);
           if (!rec) { out.missing.push(e.area + '・部門別・' + label + '（' + S.GEN_LABEL[e.gen] + '）'); return; }
-          var t = { label: e.area + ' ' + label, rows: rowsOfSlot(rec), total: prodKind === 'souzai' ? 'sum' : 'row', sign: sign };
+          var t = { label: e.area + ' ' + label, rows: rowsOfSlot(rec), total: prodKind === 'souzai' ? 'sum' : 'row', sign: sign, src: e.gen };
           if (prodKind === 'bumon') { t.map = {}; t.map[extraKey(e)] = ['total']; t.keepMapped = true; }
           out.tables.push(t);
         };
@@ -94,15 +142,16 @@
       });
     }
     if (product === 'bumon') {
-      areaTables(area, 'bumon', 'row', null);
-      if (gen === 'new') extraTables('bumon');
+      if (gen === 'old') oldTables(area, 'bumon', 'row'); else areaTables(area, 'bumon', 'row', null);
+      extraTables('bumon');
     } else {
       if (a.souzaiFrom === 'areas') {
         targets.areas.forEach(function (o) { if (o.area === area) return; var sub = sourcesFor(targets, stored, gen, 'souzai', o.area, period); out.tables = out.tables.concat(sub.tables); out.missing = out.missing.concat(sub.missing); out.needed = out.needed.concat(sub.needed); });
         return out;
       }
-      areaTables(area, a.souzaiFrom === 'bumon' ? 'bumon' : 'souzai', 'sum', gen === 'new' ? SOUZAI_MAP : null);
-      if (gen === 'new') extraTables('souzai');
+      var kind = a.souzaiFrom === 'bumon' ? 'bumon' : 'souzai';
+      if (gen === 'old') oldTables(area, kind, 'sum'); else areaTables(area, kind, 'sum', SOUZAI_MAP);
+      extraTables('souzai');
     }
     return out;
   }
@@ -144,13 +193,50 @@
       : '令和' + period.reiwaFy + '年度' + period.range + '月惣菜販売実績表（' + GEN_FILE[gen] + '）.xlsx';
   }
 
+  /** ②旧分類: 置き換えの表に無い新の行で、数が入っている物（入れる先が決まっていない） */
+  function unknownNewRows(tables) {
+    var out = [];
+    tables.forEach(function (t) {
+      if (t.src !== 'new') return;
+      t.rows.forEach(function (x) {
+        if (x.key === 'total' || KNOWN_NEW[x.key] || POOL_FROM[norm(x.group)]) return;
+        if (!K.SUMMABLE.some(function (f) { return isNum(x.values[f]) && x.values[f] !== 0; })) return;
+        if (out.indexOf(x.label) < 0) out.push(x.label);
+      });
+    });
+    return out;
+  }
+  /** ②旧分類の部門の計（動いた行の部門）: 表ごとに、その部門の行を全部まとめる（旧GS は旧の部門・新GS は新の部門・ＳＭ外 は入れない） */
+  function poolTables(tables) {
+    return tables.map(function (t) {
+      var map = {};
+      MOVED.forEach(function (m) {
+        var g = norm(t.src === 'old' ? m.group : m.from);
+        map['pool|' + norm(m.group)] = t.src === 'smgai' ? [] : t.rows.filter(function (x) { return x.key !== 'total' && norm(x.group) === g; }).map(function (x) { return x.key; });
+      });
+      return Object.assign({}, t, { map: map, keepMapped: true, total: 'sum' });
+    });
+  }
+  /** ②旧分類の部門別の値の表（ひな形の 40 行のまま）。9月からの月があれば、動いた行を空にして、部門の計を足した値で入れる */
+  function oldBumonTable(x, keys, period) {
+    var res = A.sumTables(x.tables, keys, { unitPrev: 'prevPoints' });
+    var table = { product: 'bumon_c', area: x.area, period: period, rows: res.rows };
+    if (!x.tables.some(function (t) { return t.src !== 'old'; })) return { table: table, res: res };
+    var nulls = {}; K.FIELDS_062C.slice(2).forEach(function (f) { nulls[f] = null; });
+    table.rows = res.rows.map(function (r) { return BLANK[r.key] ? Object.assign({}, r, { values: Object.assign({}, nulls), fmts: {} }) : r; });
+    var pk = MOVED.map(function (m) { return 'pool|' + norm(m.group); });
+    var pr = A.sumTables(poolTables(x.tables), pk, { unitPrev: 'prevPoints' });
+    table.subtotals = {}; MOVED.forEach(function (m, i) { table.subtotals[norm(m.group)] = pr.rows[i].values; });
+    return { table: table, res: res };
+  }
+
   /**
-   * 作る: opts { targets, stored: { key: 置き場の数 }, period（kinds.periodOf）, gen: 'new', templates: { bumon_c, souzai_c }（bytes）, compress, when }
-   *   → { ok, stop: 字, missing: [足りない書き出し…], books: { bumon: { bytes, fileName, sheets }, souzai: {...} } }
+   * 作る: opts { targets, stored: { key: 置き場の数 }, period（kinds.periodOf）, gen: 'new'|'old', templates: { bumon_c, souzai_c }（bytes）, compress, when, keepViews }
+   *   → { ok, gen, stop: 字, missing: [足りない書き出し…], books: { bumon: { bytes, fileName, sheets, views }, souzai: {...} }, notes, wide }
+   *   keepViews: シートの中身（books.js の view）も返す（画面で Excel と同じ見た目に描く）
    */
   async function makeBooks(opts) {
-    var gen = opts.gen || 'new', t = opts.targets, period = opts.period;
-    if (gen !== 'new') return { ok: false, stop: '旧分類（②）の★は、まだ作れません。' };
+    var gen = opts.gen === 'old' ? 'old' : 'new', t = opts.targets, period = opts.period;
     var plan = { bumon: [], souzai: [] }, missing = [];
     t.areas.forEach(function (a) {
       ['bumon', 'souzai'].forEach(function (p) {
@@ -160,10 +246,22 @@
       });
     });
     missing = missing.filter(function (x, i) { return missing.indexOf(x) === i; });
-    if (missing.length) return { ok: false, missing: missing, stop: '足りない書き出しがあります: ' + missing.join('、') + '。' };
-    var out = { ok: true, books: {}, notes: [], wide: [] };
+    if (missing.length) return { ok: false, gen: gen, missing: missing, stop: '足りない書き出しがあります: ' + missing.join('、') + '。' };
+    if (gen === 'old') {
+      var unk = unknownNewRows([].concat.apply([], plan.bumon.map(function (x) { return x.tables; })));
+      if (unk.length) return { ok: false, gen: gen, stop: '新GS の行「' + unk.join('」「') + '」に数があります。②旧分類で旧の行のどこへ入れるかが決まっていないので、作りません（入れる先を決めてから作ります）。' };
+    }
+    var out = { ok: true, gen: gen, books: {}, notes: [], wide: [] };
     var souzaiKeys = SOUZAI_ROWS.map(function (r) { return KEY(r[0], r[1]); }).concat(['total']);
+    if (gen === 'old' && plan.bumon.some(function (x) { return x.tables.some(function (tb) { return tb.src !== 'old'; }); })) {
+      out.notes.push('9月からは、新GS の数を旧の行へ置き換えています。新旧で中身が動いた ' + MOVED.map(function (m) { return m.blank.join('・'); }).join('・') + ' の行は空にし、' + MOVED.map(function (m) { return m.group + '計'; }).join('・') + 'に入れています。');
+    }
     var sheetsB = plan.bumon.map(function (x) {
+      if (gen === 'old') return { name: K.sheetName(x.area), table: function (keys) {
+        var r = oldBumonTable(x, keys, period);
+        out.notes = out.notes.concat(r.res.notes.map(function (n) { return x.area + '（部門別）: ' + n; })); out.wide = out.wide.concat(r.res.wide);
+        return r.table;
+      } };
       return { name: K.sheetName(x.area), layout: bumonLayoutSpec(t, x.tables, x.area), table: function (keys) {
         var res = A.sumTables(x.tables, keys, { unitPrev: 'prevPoints' });
         out.notes = out.notes.concat(res.notes.map(function (n) { return x.area + '（部門別）: ' + n; })); out.wide = out.wide.concat(res.wide);
@@ -175,13 +273,13 @@
       out.notes = out.notes.concat(res.notes.map(function (n) { return x.area + '（惣菜）: ' + n; }));
       return { name: K.sheetName(x.area), table: { product: 'souzai_c', area: x.area, period: period, rows: res.rows } };
     });
-    var b = await BK.buildBook(opts.templates.bumon_c, sheetsB, { compress: opts.compress, when: opts.when });
-    out.books.bumon = { bytes: b.bytes, fileName: fileName('bumon', gen, period), sheets: b.sheets };
-    var s = await BK.buildBook(opts.templates.souzai_c, sheetsS, { compress: opts.compress, when: opts.when });
-    out.books.souzai = { bytes: s.bytes, fileName: fileName('souzai', gen, period), sheets: s.sheets };
+    var b = await BK.buildBook(opts.templates.bumon_c, sheetsB, { compress: opts.compress, when: opts.when, keepViews: opts.keepViews });
+    out.books.bumon = { bytes: b.bytes, fileName: fileName('bumon', gen, period), sheets: b.sheets, views: b.views };
+    var s = await BK.buildBook(opts.templates.souzai_c, sheetsS, { compress: opts.compress, when: opts.when, keepViews: opts.keepViews });
+    out.books.souzai = { bytes: s.bytes, fileName: fileName('souzai', gen, period), sheets: s.sheets, views: s.views };
     return out;
   }
 
-  var api = { FIELDS: FIELDS, toSlot: toSlot, rowsOfSlot: rowsOfSlot, slotKey: slotKey, spanOf: spanOf, sourcesFor: sourcesFor, neededSlots: neededSlots, bumonLayoutSpec: bumonLayoutSpec, fileName: fileName, makeBooks: makeBooks, extraKey: extraKey };
+  var api = { FIELDS: FIELDS, OLD_FROM_NEW: OLD_FROM_NEW, SMGAI_TO_OLD: SMGAI_TO_OLD, MOVED: MOVED, GEN_FILE: GEN_FILE, toSlot: toSlot, rowsOfSlot: rowsOfSlot, slotKey: slotKey, spanOf: spanOf, sourcesFor: sourcesFor, neededSlots: neededSlots, bumonLayoutSpec: bumonLayoutSpec, fileName: fileName, makeBooks: makeBooks, extraKey: extraKey };
   if (isNode) module.exports = api; else root.YakuinStars = api;
 })(typeof window !== 'undefined' ? window : globalThis);

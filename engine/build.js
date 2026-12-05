@@ -54,7 +54,7 @@
       var row = { r: r2 };
       if (norm(g.value(r2, labelCols.group)) === norm('総合計')) { row.role = 'total'; row.key = 'total'; row.label = '総合計'; totalRow = r2; rows.push(row); break; }
       if (item === null || item === '') continue;
-      if (hasFormulaInValue) { row.role = 'subtotal'; row.label = String(item); }
+      if (hasFormulaInValue) { row.role = 'subtotal'; row.label = String(item); row.group = lastGroup; } // 部門の計の行（どの部門の計か＝左の結合の名前）
       else { row.role = 'detail'; row.key = norm(lastGroup) + '|' + norm(item); row.label = lastGroup + ' ' + String(item); }
       rows.push(row);
     }
@@ -179,6 +179,30 @@
   }
   function normalizeFmt(code) { return String(code).replace(/\[red\]/gi, '[Red]'); }
 
+  /** 部門の計の行のうち subtotals（{ 部門の名前（norm）: 足した値 }）にある物は、足せる列の式（SUM）を足した値に替える（②旧分類の9月から: 動いた行を空にした部門）。
+   *  率・差の式は同じ行を指すので、そのまま答えが合う → [部門の名前…] */
+  function writeSubtotals(book, tpl, subtotals) {
+    var done = [];
+    if (!subtotals) return done;
+    tpl.rows.forEach(function (row) {
+      if (row.role !== 'subtotal') return;
+      var v = subtotals[norm(row.group || '')];
+      if (!v) return;
+      tpl.valueCols.forEach(function (vc) {
+        if (K.SUMMABLE.indexOf(vc.field) < 0) return;
+        var ref = cellRef(row.r, vc.c), cl = book.sheet.cell(ref);
+        if (!cl || cl.f === null || cl.f === undefined) return;
+        if (cl.fAttrs && /t="shared"/.test(cl.fAttrs)) throw fail('「' + row.label + '」の行の式（' + ref + '）が共有の式です。ひな形を確かめてください。');
+        var x = v[vc.field];
+        book.sheet.set(ref, typeof x === 'number' && isFinite(x) ? { kind: 'num', value: x, s: cl.s } : { kind: 'blank', s: cl.s });
+      });
+      done.push(row.group);
+    });
+    var want = Object.keys(subtotals).filter(function (g) { return !tpl.rows.some(function (r) { return r.role === 'subtotal' && norm(r.group || '') === g; }); });
+    if (want.length) throw fail('ひな形に、部門の計の行（' + want.join('・') + '）がありません。');
+    return done;
+  }
+
   /** 値のセルに書く（率の列は、値の決まりで決めた表示形式を使う） */
   function writeValue(book, vc, value, fmt) {
     var cur = book.sheet.cell(cellRef(vc.r, vc.c));
@@ -233,8 +257,10 @@
     if (extra.length) throw fail('値の表に、ひな形に無い行「' + extra.join('」「') + '」があります。ひな形の入れ替え（見本の更新）が要ります。');
     var n = 0;
     tpl.valueCells.forEach(function (vc) { var x = byKey[vc.rowKey]; writeValue(book, vc, x.values[vc.field] === undefined ? null : x.values[vc.field], x.fmts ? x.fmts[vc.field] : null); n++; });
+    var subs = writeSubtotals(book, tpl, table.subtotals);
     fixKomeJogai(book, tpl); // 前の作り方のひな形でも、米除くは決まりの式で出す（同じ式なら何もしない）
     checks.push({ name: '値の数', ok: n === tpl.valueCells.length, text: '値のセル ' + n + ' / ' + tpl.valueCells.length + '（ひな形の全部に、値か空を入れた）' });
+    if (subs.length) checks.push({ name: '部門の計', ok: true, text: subs.join('・') + 'の計は、足した値で入れた（空にした行の分を含む）' });
     var title = opts.title || prod.title(table.period, table.area);
     setTitle(book, tpl, title);
     var rc = recalc(book, { blankDivZero: opts.blankDivZero !== false });

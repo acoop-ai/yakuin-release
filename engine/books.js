@@ -101,7 +101,7 @@
 
   /**
    * 本を作る: templateBytes（ひな形）・sheets＝[{ name, table（build.fillSheet の値の表）, layout?（行の組み直し・layout.makeLayout の spec）, title? }]
-   *   → { bytes, sheets: [{ name, title, checks, warnings, valueCells }] }
+   *   → { bytes, sheets: [{ name, title, checks, warnings, valueCells }], views（opts.keepViews のとき） }
    *   layout がある物は、行を組み直してから、組み直した行の鍵で値の表を引く（table が関数なら、組み直した行の鍵の並びを渡して表を作る）
    */
   async function buildBook(templateBytes, sheets, opts) {
@@ -117,7 +117,8 @@
       info.push({ name: s.name, title: r.title, checks: r.checks, warnings: r.warnings, valueCells: r.valueCells, table: table });
     });
     var bytes = await assemble(base, done, opts);
-    return { bytes: bytes, sheets: info };
+    // keepViews: シートの中身（行・セル・結合）と、本に1つの書式・共有の文字を返す（画面で Excel と同じ見た目に描く＝view.js）
+    return { bytes: bytes, sheets: info, views: opts.keepViews ? { styles: base.styles, sst: base.sst, files: base.files, sheets: done.map(function (d) { return { name: d.name, sheet: d.view.sheet, merges: d.view.merges }; }) } : null };
   }
 
   var api = { openBase: openBase, viewOf: viewOf, relayout: relayout, assemble: assemble, buildBook: buildBook };
