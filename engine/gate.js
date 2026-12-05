@@ -11,6 +11,8 @@
   var norm = R.norm;
 
   var CHECKS = ['帳票', '見分け', '使う所', '月の締め', '行', '合計', '客数'];
+  // 使う所の字: 9月からの1か月ずつは①②の両方・はじめの累計は①だけ・旧GS とＳＭ外は②だけ（足す店は、累計が①・1か月が②）
+  var USE_TEXT = { new: '①新分類に使う', old: '②旧分類に使う', both: '①新分類・②旧分類に使う' };
   var MAX_ROWS = 200;
 
   function outputDate(s) { var m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s || '').trim()); if (!m) return null; return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)); }
@@ -42,7 +44,7 @@
 
   /**
    * 書き出し（readExport の結果）を確かめる → { ok, slot, label, use: 'now'|'later'|'', checks: [{ name, state: 'ok'|'ng'|'skip', text }] }
-   *   use 'now'＝いまの★（①新分類）に使う／'later'＝いまは使わない（②旧分類などのために入れておく）
+   *   use 'now'＝①新分類のための書き出し（足す店を含む）／'later'＝②旧分類のためだけの書き出し（字は USE_TEXT）
    */
   function inspectSlot(exp, targets) {
     var res = { ok: false, slot: null, label: '', use: '', checks: [] };
@@ -64,7 +66,7 @@
     else {
       var now = (s.gen === 'new' && (s.kind === 'bumon' || (s.kind === 'souzai' && a.souzaiStores))) || extra;
       res.use = now ? 'now' : 'later';
-      put('使う所', true, now ? 'いまの★（①新分類）に使う' : 'いまの★（①新分類）には使わない。あとで作る②のために入れておく');
+      put('使う所', true, USE_TEXT[!now ? 'old' : s.span !== 'month' ? 'new' : extra ? 'old' : 'both']);
     }
     var d = outputDate(exp.outputAt);
     var y = Number(s.to.slice(0, 4)), m = Number(s.to.slice(4, 6));
@@ -89,14 +91,59 @@
     return done();
   }
 
-  /** 置き場の鍵の並び → 頼む文の行（置き場の名前と抽出条件） */
-  function requestLines(targets, keys) {
-    return keys.map(function (k) {
-      var p = k.split('|'); var s = { gen: p[0], kind: p[1], area: p[2], from: p[3], to: p[4] };
-      return { key: k, label: slotLabel(s), cond: S.condText(targets, s.gen, s.kind, s.area, s.from, s.to) };
-    });
+
+  // ---------- GS で選ぶ物（0.4.3）: 1本ずつの抽出条件を、GS の 06-2 の「抽出条件」の画面で選ぶ値にする ----------
+  //   列の並び＝GS の画面の上から: 年月（FROM・TO）→ 地区（グループ１名・グループ２名・店舗名）→ 部門（分類１名・分類２名・分類３名）→ 既存店区分。
+  //   その前に 帳票・GS（新GS／旧GS。GS はいつも行の列）。空＝「すべて（触らない）」（GS の画面では、すべてを選んだ時と何も選ばない時は同じ）。
+  //   値は窓口が返す targets から組む（エリア・店の名前はここに置かない）。既存店区分は GS の画面のチェック（新店・既存店・閉店・非表示店）
+  var PICK_COLS = ['帳票', 'GS', '年月', 'グループ１名', 'グループ２名', '店舗名', '分類１名', '分類２名', '分類３名', '既存店区分'];
+  var PICK_ROW_ONLY = { 'GS': true };
+  var PICK_ALL = 'すべて（触らない）';
+  function slotOfKey(k) { var p = String(k).split('|'); return { gen: p[0], kind: p[1], area: p[2], from: p[3], to: p[4] }; }
+  /** 既存店区分の条件 → GS の画面のチェック。いまの条件（0 または 1）は「新店・既存店」（0 と 1 のどちらが新店かは決めつけない）。ほかの値は止める */
+  function kizonChecks(kizon) {
+    var k = (kizon || []).map(String).slice().sort().join(',');
+    if (k === '0,1') return ['新店', '既存店'];
+    throw new Error('既存店区分の条件（' + (kizon || []).join(' または ') + '）を、GS の画面のチェック（新店・既存店・閉店・非表示店）に置き換えられません。開発側で「GS で選ぶ物」を直してから使ってください。');
+  }
+  function pickOf(targets, s) {
+    var w = S.whereOf(S.areaSpec(targets, s.area) || {}, s.gen, s.kind);
+    return { '帳票': [targets.report], 'GS': [S.GEN_LABEL[s.gen] || ''], '年月': [s.from, s.to], 'グループ１名': (w.g1 || []).slice(), 'グループ２名': (w.g2 || []).slice(), '店舗名': (w.stores || []).slice(),
+      '分類１名': [s.kind === 'smgai' ? 'ＳＭ外' : 'ＳＭ'], '分類２名': s.kind === 'souzai' ? ['惣菜'] : [], '分類３名': [], '既存店区分': kizonChecks(targets.kizon) };
+  }
+  /** 書き出しの置き場の並び → { common: 全部の行で同じ項目 [{ name, values }], cols: 行ごとに違う項目（GS はいつも）, rows: [{ key, slot, name, label, vals }] }（1本だけなら全部を cols に） */
+  function pickTable(targets, keys) {
+    var rows = keys.map(function (k) { var s = slotOfKey(k); return { key: k, slot: s, name: s.area + '・' + (S.KIND_LABEL[s.kind] || ''), label: slotLabel(s), vals: pickOf(targets, s) }; });
+    var same = function (c) { return !PICK_ROW_ONLY[c] && rows.length > 1 && rows.every(function (r) { return r.vals[c].join('|') === rows[0].vals[c].join('|'); }); };
+    return { common: PICK_COLS.filter(same).map(function (c) { return { name: c, values: rows[0].vals[c] }; }), cols: PICK_COLS.filter(function (c) { return !same(c); }), rows: rows };
+  }
+  /** 年月の字（GS の画面の 年 ▾・月 ▾ と同じ: 2026年08月） */
+  function ymText(ym) { return String(ym).slice(0, 4) + '年' + String(ym).slice(4, 6) + '月'; }
+  /** 列の見出し（年月は FROM〜TO） */
+  function pickHead(name) { return name === '年月' ? '年月 FROM〜TO' : name; }
+  /** 升に出す字を、折り返してよい所で区切った塊の並び（塊の中では折り返さない: 年月は 〜 のあと・値は ・ のあと・すべて（触らない）は （ の前）。店舗名は数だけ（名前は押すと開く） */
+  function pickParts(name, values) {
+    if (!values.length) return ['すべて', '（触らない）'];
+    if (name === '年月') return [ymText(values[0]) + '〜', ymText(values[1])];
+    if (name === '既存店区分') return values.map(function (v, i) { return v + ' ✓' + (i < values.length - 1 ? '・' : ''); }).concat(['（閉店・非表示店は外す）']); // 後ろを見る正規表現は古い iPhone で読めない＝使わない
+    if (name === '店舗名') return [values.length + '店'];
+    return values.map(function (v, i) { return v + (i < values.length - 1 ? '・' : ''); });
+  }
+  /** 升に出す字 */
+  function pickText(name, values) { return pickParts(name, values).join(''); }
+  /** 頼む文に書く字（店舗名は名前まで） */
+  function pickFull(name, values) { return name === '店舗名' && values.length ? values.length + '店（' + values.join('・') + '）' : pickText(name, values); }
+  /** 頼む文の1項目（年月は FROM と TO の2行） */
+  function pickLine(name, values) { return name === '年月' ? ['  年月 FROM: ' + ymText(values[0]), '  年月 TO: ' + ymText(values[1])] : ['  ' + name + ': ' + pickFull(name, values)]; }
+  /** 頼む文の本文: 全部同じ値は頭に1回だけ・1本ごとに「項目: 値」を1行ずつ（GS の画面の並びと名前） */
+  function pickLines(t) {
+    var out = [];
+    if (t.common.length) { out.push('全部同じ:'); t.common.forEach(function (c) { out = out.concat(pickLine(c.name, c.values)); }); out.push(''); }
+    t.rows.forEach(function (r, i) { out.push((i + 1) + '. ' + r.name); t.cols.forEach(function (c) { out = out.concat(pickLine(c, r.vals[c])); }); });
+    return out;
   }
 
-  var api = { CHECKS: CHECKS, inspectSlot: inspectSlot, slotLabel: slotLabel, requestLines: requestLines, outputDate: outputDate };
+  var api = { CHECKS: CHECKS, inspectSlot: inspectSlot, slotLabel: slotLabel, outputDate: outputDate,
+    PICK_COLS: PICK_COLS, PICK_ALL: PICK_ALL, pickOf: pickOf, pickTable: pickTable, pickHead: pickHead, pickParts: pickParts, pickText: pickText, pickFull: pickFull, pickLines: pickLines };
   if (isNode) module.exports = api; else root.YakuinGate = api;
 })(typeof window !== 'undefined' ? window : globalThis);

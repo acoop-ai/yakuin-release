@@ -1,7 +1,10 @@
-// 役員資料（販売実績表）の画面（0.4.2）: GS の 06-2 の書き出しを何本でもまとめて入れる →
-//   画面が中身で置き場（新旧・部門別か惣菜か・エリア・4〜8月の累計か1か月分か）を見分けて確かめ、窓口に置き場ごとの数を覚える →
-//   作る月までがそろうと、4つの本（①新分類・②旧分類 × 部門別・惣菜。どれも 6 エリアのシート）を作る。
-//   上の帯の「①新分類／②旧分類」で、② の表と ③ の Excel と同じ見た目の表が切り替わる。
+// 役員資料（販売実績表）の画面（0.4.3）: 画面は「作る」と「管理（PO だけ）」の2つ。
+//   作る＝1画面2列: 左「1 書き出しを入れる」（GS の 06-2 の書き出しを何本でも → 中身で置き場を見分けて確かめ、窓口に置き場ごとの数を覚える・
+//   結果とそろい具合は受け口のすぐ下）／右「2 できあがりを保存する」（4つの本＝①新分類・②旧分類 × 部門別・惣菜。どれも 6 エリアのシート・
+//   Excel と同じ見た目の表）。いま次にする段（足りない物がある間は 1・そろったら 2）の見出しに色の面。
+//   足りない間は、2 の列を細い帯にして「GS で選ぶ物」（書き出し1本ずつ・GS で選ぶ項目の値）の表を出す。そろった後は 1 の札から開く。
+//   管理＝入っている書き出しの升の表・ひな形・記録・入れた書き出しを戻す（中身は開いたときに描く）。
+//   上の帯の「①新分類／②旧分類」で、そろい具合・升の表・保存の札の色・表が切り替わる。
 //   信頼境界: 入れたファイル・窓口の返事は、どれも確かめる前の値。画面に出す字は textContent だけで出す（HTML として使わない）。
 //   利用ガイドの本文（窓口が返す HTML）は、決まったタグと属性だけを残してから出す（sanitizeGuide）。
 //   消す・戻す・ひな形・記録は管理者だけ（窓口が毎回確かめる。画面で隠すのは見た目だけ）。
@@ -9,14 +12,14 @@
   'use strict';
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx, V = window.YakuinView;
-  var APP_BUILD = 'yakuin-web-0.4.2'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.4.3'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
   var GEN_KEY = 'yakuin-sales-gen-v1';
   var GENS = ['new', 'old'], GEN_NAME = { 'new': '①新分類', old: '②旧分類' };
   function loadGen() { try { return localStorage.getItem(GEN_KEY) === 'old' ? 'old' : 'new'; } catch (_) { return 'new'; } }
-  var state = { session: '', principal: null, templates: new Map(), targets: null, slots: { list: [], data: {} }, files: [], seq: 0, month: '', gen: loadGen(), view: { book: 'bumon', sheet: 0 }, perf: null, guideLoaded: false, navStack: [], outputs: null, buildKey: '', building: false, openCell: '', monthPicked: false, undoPick: new Set() };
+  var state = { session: '', principal: null, templates: new Map(), targets: null, slots: { list: [], data: {} }, files: [], seq: 0, month: '', gen: loadGen(), view: { book: 'bumon', sheet: 0 }, perf: null, guideLoaded: false, navStack: [], outputs: null, buildKey: '', building: false, openCell: '', monthPicked: false, undoPick: new Set(), screen: 'make', progress: null };
 
   // ---------- 小さな部品 ----------
   function el(tag, attrs) {
@@ -112,7 +115,8 @@
     $('who2').textContent = $('who').textContent;
     $('logout').hidden = false;
     document.querySelectorAll('.po-only').forEach(function (n) { n.hidden = !isPO(); });
-    $('templates').hidden = !isPO(); $('log').hidden = !isPO(); $('undo').hidden = !isPO();
+    ADMIN_SECS.forEach(function (id) { $(id).hidden = !isPO(); });
+    if (!isPO() && state.screen === 'admin') showScreen('make');
     if (ws) setWorkspace(ws);
     await refresh();
     if (isPO()) loadLog();
@@ -202,12 +206,12 @@
       var e = { id: ++state.seq, key: key, name: f.name, kind: 'reading', file: f };
       state.files.unshift(e); entries.push(e);
     });
-    if (same) toast('同じファイルが ' + same + ' つ、すでに一覧にあります（入れ直さない）');
+    if (same) toast('同じファイルが ' + same + ' 本、すでに一覧にあります（入れ直さない）');
     renderFiles();
     var a = performance.now();
     for (var i = 0; i < entries.length; i++) {
       var e = entries[i];
-      $('intakeMsg').textContent = '読んで確かめています… ' + (i + 1) + ' / ' + entries.length;
+      state.progress = { i: i + 1, n: entries.length }; renderSumLine();
       try {
         var bytes = null; try { bytes = e.file.u8 instanceof Uint8Array ? e.file.u8 : new Uint8Array(await e.file.arrayBuffer()); } catch (_) { bytes = null; }
         var miss = R.receivedWhole(bytes, e.file.size); // 0 バイト・大きさと違う・xlsx の終わりの印が無い＝受け取れていない（壊れているとは言い切らない）
@@ -221,15 +225,14 @@
       e.file = null;
     }
     var readMs = performance.now() - a;
+    state.progress = null;
     var b = performance.now();
     await sendSlots(entries.filter(function (x) { return x.kind === 'slot'; }), false);
     var sendMs = performance.now() - b;
     await refresh();
     var nIn = entries.filter(function (x) { return x.kind === 'done' && (x.result === '入れた' || x.result === '入れ替えた'); }).length;
     if (nIn || !state.perf) state.perf = { files: entries.length, slots: nIn, readMs: readMs, sendMs: sendMs, buildMs: state.outputs && state.outputs.ms || 0, totalMs: performance.now() - t0 };
-    renderSpeed();
-    $('intakeMsg').textContent = entries.length ? entries.length + ' ファイル（読む・確かめ ' + (readMs / 1000).toFixed(2) + ' 秒・窓口へ ' + (sendMs / 1000).toFixed(2) + ' 秒・本を作る ' + ((state.perf.buildMs || 0) / 1000).toFixed(2) + ' 秒）' : '';
-    window.__yakuinPerf = state.perf; // 速さを測る道具が読む
+    window.__yakuinPerf = state.perf; // 速さを測る道具が読む（画面には出さない）
   }
   function sameRows(a, b) { return JSON.stringify(a.rows) === JSON.stringify(b.rows); }
   /** 入っている数と、入れ替えた数の違い（行ごと・列ごと） */
@@ -350,20 +353,35 @@
   $('genOld').addEventListener('click', function () { setGen('old'); });
 
   // ---------- 描く ----------
-  function renderAll() { syncGen(); renderMonth(); renderFiles(); renderSlots(); renderOutputs(); renderTemplates(); renderUndo(); renderSum(); updateCounts(); requestAnimationFrame(floatHeaders.refresh); }
-  /** 最初の画面の結論（作る月・選んでいる分類・要る書き出しがそろっているか・2つの本ができたか）と、その先へ行く札 */
-  function renderSum() {
-    var bar = $('sumBar'); clear(bar);
-    if (!state.targets || !state.principal) { bar.hidden = true; return; }
-    if (!state.month) { bar.appendChild(el('span', { text: 'まだ書き出しが入っていません。まず 4〜' + Number(state.targets.first.to) + '月の累計を ① に入れます。' })); bar.hidden = false; return; }
-    var need = neededFor(state.month), have = need.filter(function (k) { return state.slots.data[k]; }).length, ok = state.outputs && state.outputs.ok;
-    bar.appendChild(el('span', { class: 'mon' }, el('span', { class: 'sk', text: '作る月' }), el('strong', { text: periodOfYm(state.month).range + '月の累計' }), el('strong', { class: 'gn', text: GEN_NAME[state.gen] })));
-    bar.appendChild(el('span', { class: 'sep', 'aria-hidden': 'true', text: '→' }));
-    bar.appendChild(tag(have === need.length ? 'ok' : 'ng', (have === need.length ? '✓ ' : '✕ ') + '要る書き出し ' + have + '/' + need.length));
-    bar.appendChild(el('span', { class: 'sep', 'aria-hidden': 'true', text: '→' }));
-    bar.appendChild(tag(ok ? 'ok' : (state.building ? 'gray' : 'ng'), state.building ? '作っています…' : ok ? '✓ 2つの本ができた' : '✕ まだ作れない'));
-    bar.appendChild(el('button', { type: 'button', class: 'btn sm' + (ok ? ' main' : ''), text: ok ? '③ 保存へ' : '② 足りない物を見る', on: { click: function () { jumpTo(ok ? 'outputs' : 'slots'); } } }));
-    bar.hidden = false;
+  /** 描く: 作るの2列はいつも・管理の中身は管理を開いているときだけ（閉じた箱は開いたときに描く） */
+  function renderAll() { syncGen(); renderMonth(); renderFiles(); renderNeed(); renderOutputs(); renderStep(); renderAdmin(); updateCounts(); requestAnimationFrame(floatHeaders.refresh); }
+  function renderAdmin() { if (state.screen !== 'admin' || !isPO()) return; renderSlots(); renderTemplates(); renderUndo(); }
+  /** いま次にする段（足りない物がある間は 1・そろったら 2）の見出しに色の面 */
+  function renderStep() {
+    var next = state.month && readyFor(state.month) ? 2 : 1;
+    [['colIn', 1], ['colOut', 2]].forEach(function (p) { var on = p[1] === next; $(p[0]).classList.toggle('now', on); var h = $(p[0]).querySelector('h2.stp'); if (on) h.setAttribute('aria-current', 'step'); else h.removeAttribute('aria-current'); });
+    document.querySelectorAll('#tree a[data-sec="colIn"], #tree a[data-sec="colOut"]').forEach(function (a) { a.classList.toggle('next', (a.getAttribute('data-sec') === 'colIn' ? 1 : 2) === next); });
+  }
+  /** そろい具合（受け口の下に1行）: そろっていれば ✓・足りなければ ✕ と、足りない物を1行ずつ */
+  function renderNeed() {
+    var box = $('needBox'); clear(box);
+    if (!state.targets || !state.month) { box.hidden = true; return; }
+    var all = neededFor(state.month), miss = all.filter(function (k) { return !state.slots.data[k]; });
+    var head = mLabel(state.month) + '（4-' + Number(state.month.slice(4)) + '月）' + GEN_NAME[state.gen] + 'に要る ' + all.length + '本';
+    box.appendChild(miss.length
+      ? el('p', { class: 'nl ng' }, el('span', { class: 'mk', 'aria-hidden': 'true', text: '✕' }), el('strong', { text: miss.length + '本足りない' }), el('span', { class: 'of', text: '（' + head + 'のうち）' }))
+      : el('p', { class: 'nl ok' }, el('span', { class: 'mk', 'aria-hidden': 'true', text: '✓' }), el('span', { text: head + 'がそろっている' })));
+    if (!miss.length) {
+      var pk = pickKeys(state.month), every = pk.every(function (k) { var p = k.split('|'); return p[3] === p[4]; });
+      box.appendChild(el('button', { type: 'button', class: 'btn sm pkopen', id: 'pickOpen', 'aria-haspopup': 'dialog', on: { click: openPick } }, 'GS で選ぶ物（' + (every ? '毎月の ' : mLabel(state.month) + 'の ') + pk.length + '本）'));
+    }
+    if (miss.length) {
+      var SHOW = 12, ul = el('ul', { class: 'miss' });
+      miss.slice(0, SHOW).forEach(function (k) { ul.appendChild(el('li', { text: labelOfKey(k) })); });
+      box.appendChild(ul);
+      if (miss.length > SHOW) { var more = el('ul', { class: 'miss' }); miss.slice(SHOW).forEach(function (k) { more.appendChild(el('li', { text: labelOfKey(k) })); }); box.appendChild(el('details', { class: 'more' }, el('summary', { text: 'ほか ' + (miss.length - SHOW) + '本' }), more)); }
+    }
+    box.hidden = false;
   }
   function renderMonth() {
     var sel = $('month'); clear(sel);
@@ -371,41 +389,67 @@
     if (!opts.length) sel.appendChild(el('option', { value: '', text: '（書き出しを入れると出ます）' }));
     opts.slice().reverse().forEach(function (ym) { sel.appendChild(el('option', { value: ym, text: mLabel(ym) + '（4-' + Number(ym.slice(4)) + '月）' + (readyFor(ym) ? '' : '・足りない'), selected: ym === state.month })); }); // 「足りない」は、選んでいる分類で
     sel.disabled = opts.length < 2;
-    var p = state.month ? periodOfYm(state.month) : null;
-    $('outMonth').textContent = p ? p.range + '月の累計（' + mLabel(state.month) + 'まで）' : '';
   }
   $('month').addEventListener('change', function () { state.month = this.value; state.monthPicked = true; state.openCell = ''; refresh(); });
-  function checkList(checks) {
-    var ul = el('ul', { class: 'checks' });
-    checks.forEach(function (c) {
-      var mark = c.state === 'ok' ? '✓' : (c.state === 'ng' ? '✕' : '－');
-      ul.appendChild(el('li', { class: c.state }, el('span', { class: 'mk', 'aria-hidden': 'true', text: mark }), el('span', { class: 'nm', text: c.name }), el('span', { class: 'tx', text: c.text })));
-    });
-    return ul;
-  }
   var RESULT_TAG = { '入れた': 'ok', '入れ替えた': 'ok', '同じ': 'gray', '古い': 'warn', '使わない': 'gray', '入れています…': 'gray', 'やめた': 'gray' };
+  /** 入れた結果（受け口のすぐ下）: 1行目に本数のまとめ → そろい具合（needBox）→ 人が手を打つ ✕・聞く の行だけ → 全部の行は「全部を見る」の中（開いたときに描く）。
+   *  使わない（同じ置き場の古い書き出し＝自動で外した物）は本文に出さない（1行目の本数と「全部を見る」で足りる） */
   function renderFiles() {
+    var has = state.files.length > 0;
+    $('inRes').hidden = !has; $('inMore').hidden = !has;
+    renderSumLine(); renderExc();
+    $('allSum').textContent = '全部を見る（' + state.files.length + '本）';
+    if ($('allFiles').open) renderFileTable();
+    $('clear').disabled = !has;
+    updateCounts();
+  }
+  /** 1行目: 「32本 → 入れた 28・使わない 4」（読んでいる間は、動く印と何本目か） */
+  function renderSumLine() {
+    var p = $('intakeMsg'); clear(p);
+    if (state.progress) { p.appendChild(el('span', { class: 'spin', 'aria-hidden': 'true' })); p.appendChild(document.createTextNode('読んで確かめています… ' + state.progress.i + ' / ' + state.progress.n)); $('inRes').hidden = false; return; }
+    var f = state.files, cnt = function (fn) { return f.filter(fn).length; };
+    var parts = [['入れた', cnt(function (e) { return e.kind === 'done' && (e.result === '入れた' || e.result === '入れ替えた'); }), 'ok'],
+      ['同じ', cnt(function (e) { return e.kind === 'done' && e.result === '同じ'; }), ''],
+      ['使わない', cnt(function (e) { return e.kind === 'skip'; }), ''],
+      ['聞く', cnt(function (e) { return e.kind === 'older'; }), 'warn'],
+      ['やめた', cnt(function (e) { return e.kind === 'done' && e.result === 'やめた'; }), ''],
+      ['✕', cnt(function (e) { return e.kind === 'ng'; }), 'ng'],
+      ['入れています', cnt(function (e) { return e.kind === 'sending' || e.kind === 'reading' || e.kind === 'slot'; }), '']];
+    p.appendChild(el('strong', { text: f.length + '本' }));
+    p.appendChild(el('span', { class: 'ar', 'aria-hidden': 'true', text: ' → ' }));
+    parts.filter(function (x, i) { return i === 0 || x[1] > 0; }).forEach(function (x, i) { if (i) p.appendChild(document.createTextNode('・')); p.appendChild(el('span', { class: x[2] }, x[0] + ' ' + x[1])); });
+  }
+  /** ✕・使わない・聞く の行だけを、1行ずつ（聞く＝入っている物より古い書き出し・その場で入れ替えるか決める） */
+  function renderExc() {
+    var ul = $('inExc'); clear(ul);
+    state.files.forEach(function (e) {
+      if (e.kind !== 'ng' && e.kind !== 'older') return;
+      var why = e.kind === 'ng' && e.ngChecks && e.ngChecks.length ? e.ngChecks.map(function (c) { return c.name + ': ' + c.text; }).join(' ') : (e.text || '');
+      var li = el('li', { class: e.kind }, tag(e.kind === 'ng' ? 'ng' : 'warn', e.kind === 'ng' ? '✕' : '聞く'), el('span', { class: 'fn', text: e.name }), el('span', { class: 'why2', text: why }));
+      if (e.kind === 'older') li.appendChild(el('span', { class: 'act' },
+        el('button', { type: 'button', class: 'btn sm main', text: '入れ替える', 'aria-label': e.name + ' で入れ替える', on: { click: async function () { this.disabled = true; e.kind = 'slot'; await sendSlots([e], true); await refresh(); } } }),
+        el('button', { type: 'button', class: 'btn sm', text: 'やめる', on: { click: function () { e.kind = 'done'; e.result = 'やめた'; e.text = '入れ替えませんでした（入っている物のまま）。'; renderFiles(); } } })));
+      ul.appendChild(li);
+    });
+    ul.hidden = !ul.firstChild;
+  }
+  /** 全部の行（「全部を見る」を開いたときだけ描く） */
+  function renderFileTable() {
     var tb = $('tFiles').tBodies[0]; clear(tb);
     state.files.forEach(function (e) {
       var body = el('td', { class: 'wrap' });
       if (e.kind === 'reading') body.appendChild(el('span', null, el('span', { class: 'spin', 'aria-hidden': 'true' }), '読んでいます…'));
       if (e.kind === 'sending') body.appendChild(el('span', null, el('span', { class: 'spin', 'aria-hidden': 'true' }), '窓口に入れています…'));
       if (e.text) body.appendChild(el('div', { text: e.text }));
-      if (e.g && e.g.use === 'later' && e.kind === 'done') body.appendChild(el('div', { class: 'sub', text: 'いまの★（①新分類）には使いません。あとで作る②のために入れておきます。' }));
       if (e.ngChecks) { var box = el('div', { class: 'ngbox' }, el('div', { class: 'k', text: '違う所' })); e.ngChecks.forEach(function (c) { box.appendChild(el('p', null, el('strong', { text: c.name + ': ' }), c.text)); }); body.appendChild(box); }
-      if (e.g) body.appendChild(el('details', null, el('summary', { text: '確かめ（' + e.g.checks.filter(function (c) { return c.state === 'ok'; }).length + '/' + e.g.checks.length + ' ✓）' }), checkList(e.g.checks)));
       if (e.diff && e.diff.cells.length) { var dl = el('ul', { class: 'difflist' }); e.diff.cells.slice(0, 12).forEach(function (c) { dl.appendChild(el('li', { text: c.label + '・' + c.field + ': ' + fmtVal(c.old) + ' → ' + fmtVal(c.now) })); }); if (e.diff.cells.length > 12) dl.appendChild(el('li', { text: 'ほか ' + (e.diff.cells.length - 12) + ' セル' })); body.appendChild(el('details', { open: true }, el('summary', { text: '変わった所（' + e.diff.cells.length + ' セル）' }), dl)); }
-      if (e.kind === 'older') body.appendChild(el('div', { class: 'act' },
-        el('button', { type: 'button', class: 'btn sm main', text: '入れ替える', 'aria-label': e.name + ' で入れ替える', on: { click: async function () { this.disabled = true; e.kind = 'slot'; await sendSlots([e], true); await refresh(); } } }),
-        el('button', { type: 'button', class: 'btn sm', text: 'やめる', on: { click: function () { e.kind = 'done'; e.result = 'やめた'; e.text = '入れ替えませんでした（入っている物のまま）。'; renderFiles(); } } })));
       var t = e.result || '';
       var where = e.label ? el('td', { text: e.label }) : el('td', { class: 'dim', text: e.kind === 'reading' ? '' : '見分けられない' });
       tb.appendChild(el('tr', { class: e.kind === 'ng' ? 'ng' : (e.kind === 'older' ? 'warnrow' : '') }, el('td', { class: 'fname', text: e.name }), where, el('td', null, t ? tag(e.kind === 'ng' ? 'ng' : (RESULT_TAG[t] || 'gray'), t) : ''), body));
     });
-    if (!state.files.length) tb.appendChild(el('tr', null, el('td', { class: 'empty', colspan: '4', text: 'まだ入れていません。上の「ファイルを選ぶ」か、ここへドラッグしてください。' })));
-    $('clear').disabled = !state.files.length;
-    updateCounts();
+    requestAnimationFrame(floatHeaders.refresh);
   }
+  $('allFiles').addEventListener('toggle', function () { if (this.open) renderFileTable(); else requestAnimationFrame(floatHeaders.refresh); });
 
   /**
    * ②の表の行（上の帯で選んでいる分類に要る物）:
@@ -437,21 +481,15 @@
     if (r.extra && c.ym > fy + r.extra.firstTo) return '';
     return [r.monthGen, r.kind, r.area, c.ym, c.ym].join('|');
   }
+  /** 管理: 入っている書き出しの升の表（エリア×月・升は ✓／✕／空 だけ・✓ を押すとその行の下に出力日時と入れた人） */
   function renderSlots() {
     var th = $('tSlots').tHead, tb = $('tSlots').tBodies[0]; clear(th); clear(tb);
-    var line = $('needLine'); clear(line);
     if (!state.targets) { tb.appendChild(el('tr', null, el('td', { class: 'empty', text: 'ログインすると出ます。' }))); return; }
     var fy = fyOf(), gen = state.gen;
-    $('fyLabel').textContent = '令和' + K.reiwa(fy) + '年度（' + fy + '年4月〜' + (fy + 1) + '年3月）';
+    $('fyLabel').textContent = '令和' + K.reiwa(fy) + '年度・' + GEN_NAME[gen];
     var rows = matrixRows(gen), cols = matrixCols();
     var data = state.slots.data;
-    // 頭の結論1行: 作る月・選んでいる分類に要る n 本がそろっているか
-    var all = neededFor(state.month), need = {}; all.forEach(function (k) { need[k] = true; });
-    if (state.month) {
-      var miss = all.filter(function (k) { return !data[k]; });
-      line.appendChild(tag(miss.length ? 'ng' : 'ok', (miss.length ? '✕ ' : '✓ ') + mLabel(state.month) + '・' + GEN_NAME[gen] + 'に要る ' + all.length + ' 本' + (miss.length ? 'のうち ' + miss.length + ' 本が足りない' : 'がそろっている')));
-      if (miss.length) line.appendChild(el('span', { class: 'missnames', text: miss.slice(0, 6).map(labelOfKey).join('・') + (miss.length > 6 ? ' ほか ' + (miss.length - 6) + ' 本' : '') }));
-    } else line.appendChild(el('span', { class: 'dim', text: '4〜' + Number(state.targets.first.to) + '月の累計から入れてください。' }));
+    var need = {}; neededFor(state.month).forEach(function (k) { need[k] = true; });
     var hr = el('tr', null, el('th', { text: 'エリア・書き出し' }));
     cols.forEach(function (c) {
       var src = c.first ? S.GEN_LABEL[gen] : S.GEN_LABEL['new'];
@@ -501,32 +539,16 @@
     var seen = {}, keys = [];
     GENS.forEach(function (g) { neededFor(nm, g).forEach(function (k) { var p = k.split('|'); if (p[3] === nm && p[4] === nm && !state.slots.data[k] && !seen[k]) { seen[k] = true; keys.push(k); } }); });
     if (!keys.length) { toast(mLabel(nm) + 'に要る書き出しは、もう入っています'); return; }
-    var lines = G.requestLines(state.targets, keys);
-    var text = ['役員資料（販売実績表）の' + mLabel(nm) + '分を作るため、GS の帳票の書き出しを ' + lines.length + ' 本お願いします。', '帳票: ' + state.targets.report + '（年月は ' + nm + ' の1か月分）。Excel に書き出してください。ファイルの名前は何でもかまいません。月が終わってから書き出してください。', ''];
-    lines.forEach(function (l, i) { text.push((i + 1) + '. ' + l.label); text.push('   抽出条件: ' + l.cond); });
-    try { await navigator.clipboard.writeText(text.join('\n')); toast(mLabel(nm) + 'の頼む文（' + lines.length + ' 本）を写しました'); }
+    var lines;
+    try { lines = G.pickLines(G.pickTable(state.targets, keys)); } catch (e) { toast(e.message); return; }
+    var text = ['役員資料（販売実績表）の' + mLabel(nm) + '分を作るため、GS の 06-2 の書き出しを ' + keys.length + ' 本お願いします。月が終わってから、「抽出条件」で次のとおりに選んで、Excel に書き出してください（ファイルの名前は何でもかまいません）。', ''].concat(lines);
+    try { await navigator.clipboard.writeText(text.join('\n')); toast(mLabel(nm) + 'の頼む文（' + keys.length + ' 本）を写しました'); }
     catch (_) { toast('写せませんでした（このブラウザでは写す仕組みが使えません）'); }
   });
 
-  /** 手作業との比べ（1行）: 秒はこの画面で測った数 */
-  function renderSpeed() {
-    var sp = $('speedLine'); clear(sp);
-    var outs = state.outputs;
-    if (!outs || !outs.ok || state.building) { sp.hidden = true; return; }
-    var fromDrop = state.perf && state.perf.slots > 0;
-    var sec = ((fromDrop ? state.perf.totalMs : outs.ms) / 1000).toFixed(1);
-    sec = sec === '0.0' ? '0.1 秒未満' : sec + ' 秒';
-    sp.appendChild(el('span', { class: 'sl-k', text: '手作業' }));
-    sp.appendChild(el('span', { text: 'のべ約3日（作っている方の目安・ほかの仕事と並行）' }));
-    sp.appendChild(el('span', { class: 'sl-ar', 'aria-hidden': 'true', text: '→' }));
-    sp.appendChild(el('span', { class: 'sl-k now', text: 'この画面' }));
-    sp.appendChild(el('strong', { text: sec }));
-    sp.appendChild(el('span', { class: 'sl-s', text: fromDrop ? '（入れてから2つの本ができるまで・いま測った数）' : '（覚えている書き出しから2つの本ができるまで・いま測った数）' }));
-    sp.hidden = false;
-  }
   var BOOK = { bumon: { product: 'bumon_c', label: '部門別' }, souzai: { product: 'souzai_c', label: '惣菜' } };
   var BOOKS = ['bumon', 'souzai'];
-  function renderOutputs() { renderSpeed(); renderSaves(); renderNotes(); renderViewer(); }
+  function renderOutputs() { renderSaves(); renderNotes(); renderViewer(); }
   /** 保存の札: ①新分類・②旧分類 × 部門別・惣菜 の4つ（作ってある物だけ押せる・選んでいる分類の行に色） */
   function renderSaves() {
     var box = $('saveGrid'); clear(box);
@@ -548,8 +570,8 @@
         } else if (making_) cell.appendChild(el('span', { class: 'dim' }, el('span', { class: 'spin', 'aria-hidden': 'true' }), '作っています…'));
         else {
           var miss = neededFor(state.month, g).filter(function (k) { return !state.slots.data[k]; }).length;
-          cell.appendChild(el('span', { class: 'why', text: miss ? '✕ 書き出しが ' + miss + ' 本 足りない' : '✕ 作れない' + (cur ? '（下の理由）' : '') }));
-          if (!cur) cell.appendChild(el('button', { type: 'button', class: 'btn sm', text: GEN_NAME[g] + 'の ② を見る', on: { click: function () { setGen(g); jumpTo('slots'); } } }));
+          cell.appendChild(el('span', { class: 'why', text: miss ? '✕ 書き出しが ' + miss + '本 足りない' : '✕ 作れない' + (cur ? '（下の理由）' : '') }));
+          if (!cur && miss) cell.appendChild(el('button', { type: 'button', class: 'btn sm', text: '足りない物を見る', 'aria-label': GEN_NAME[g] + 'に切り替えて、足りない書き出しを見る', on: { click: function () { setGen(g); jumpTo('colIn'); } } }));
         }
         box.appendChild(cell);
       });
@@ -557,24 +579,89 @@
     $('saveAll').disabled = ready < 4;
     $('saveAll').title = ready < 4 ? '4つがそろうと押せます（1つずつは上の「保存」で）' : '';
   }
-  /** 作れない理由（選んでいる分類）と、気を付ける所 */
+  /** 作れないとき: 書き出しが足りないだけなら、2 は細い帯にして「GS で選ぶ物」の表／ほかの理由は、その理由を。気を付ける所も */
   function renderNotes() {
     var box = $('outNotes'); clear(box);
     var outs = state.outputs;
-    if (outs && outs.ok === false) {
-      var sb = el('div', { class: 'stopbox' }, el('strong', { text: GEN_NAME[state.gen] + 'は作れません: ' }));
-      if (outs.missing && outs.missing.length) {
-        sb.appendChild(document.createTextNode(mLabel(state.month) + 'に要る書き出しが ' + outs.missing.length + ' 本 足りません。'));
-        var ul = el('ul'); outs.missing.slice(0, 8).forEach(function (m) { ul.appendChild(el('li', { text: m })); }); if (outs.missing.length > 8) ul.appendChild(el('li', { text: 'ほか ' + (outs.missing.length - 8) + ' 本' })); sb.appendChild(ul);
-      } else sb.appendChild(document.createTextNode(outs.stop || ''));
-      sb.appendChild(el('div', null, el('button', { type: 'button', class: 'btn sm', text: '① へ（書き出しを入れる）', on: { click: function () { jumpTo('intake'); } } }), ' ', el('button', { type: 'button', class: 'btn sm', text: '② へ（入っている書き出し）', on: { click: function () { jumpTo('slots'); } } })));
-      box.appendChild(sb);
-    }
+    var short = !!(state.month && state.targets && !readyFor(state.month)) && !state.building;
+    renderWait(short);
+    if (outs && outs.ok === false && !short) box.appendChild(el('div', { class: 'stopbox' }, el('strong', { text: GEN_NAME[state.gen] + 'は作れません: ' }), document.createTextNode(outs.stop || (outs.missing || []).join('・'))));
     if (outs && outs.ok) {
       var notes = (outs.notes || []).concat(outs.wide && outs.wide.length ? ['客数の候補が何人分もある行があります（' + outs.wide.slice(0, 3).join('・') + '）。買上点数の小数6けた目が GS と違うことがあります（表示は同じ）。'] : []);
       if (notes.length) { var ul2 = el('ul', { class: 'warnlist' }); notes.forEach(function (w) { ul2.appendChild(el('li', { text: '⚠ ' + w })); }); box.appendChild(notes.length > 3 ? el('details', { class: 'notes' }, el('summary', { text: '⚠ 気を付ける所 ' + notes.length + ' 件' }), ul2) : ul2); }
     }
   }
+  // ---------- GS で選ぶ物: 書き出し1本ずつ、GS の 06-2「抽出条件」の画面で選ぶ値（画面の並びと名前・全部同じ値は頭に1回・表は GS と行ごとに違う列だけ・値は窓口が返す targets から） ----------
+  /** 表に出す書き出し: 作る月・選んでいる分類に要る物のうち、足りない物と、作る月までの分（＝その月にとる物） */
+  function pickKeys(ym) { return neededFor(ym).filter(function (k) { return !state.slots.data[k] || k.split('|')[4] >= ym; }); }
+  /** 升: 空＝すべて（触らない）・店舗名は数だけ（押すと名前が開く） */
+  function pickCell(name, values) {
+    if (name === '店舗名' && values.length) return el('details', { class: 'pk-st' }, el('summary', { text: G.pickText(name, values) }), el('span', { class: 'pk-names', text: values.join('・') }));
+    var s = el('span', { class: values.length ? '' : 'pk-no' });
+    G.pickParts(name, values).forEach(function (x) { s.appendChild(el('span', { class: 'nw', text: x })); }); // 塊の中では折り返さない
+    return s;
+  }
+  var PICK_NARROW = matchMedia('(max-width: 860px)'); // styles.css の .pk-tbl／.pk-cards の切り替えと同じ幅
+  /** 表（幅 860 より狭いと、行ごとのカード）: 足りない行は ✕ で目立たせ、入っている行は ✓。いまの幅の形だけを描く（描く量を半分に） */
+  function renderPick(box, keys, inDialog) {
+    clear(box);
+    var t;
+    try { t = G.pickTable(state.targets, keys); } catch (e) { box.appendChild(el('p', { class: 'stopbox', text: e.message })); return; } // 画面のチェックに置き換えられない条件は、字で止める
+    if (t.common.length) {
+      var c = el('p', { class: 'pk-same' }, el('span', { class: 'pk-sl', text: '全部同じ' }));
+      t.common.forEach(function (x) { c.appendChild(el('span', { class: 'pk-kv' }, el('span', { class: 'k', text: G.pickHead(x.name) }), pickCell(x.name, x.values))); });
+      box.appendChild(c);
+    }
+    var hr = el('tr', null, el('th', { scope: 'col', text: '書き出し' }));
+    t.cols.forEach(function (c) { hr.appendChild(el('th', { scope: 'col', text: G.pickHead(c) })); });
+    var narrow = PICK_NARROW.matches, tb = el('tbody'), cards = el('ul', { class: 'pk-cards' });
+    t.rows.forEach(function (r) {
+      var have = !!state.slots.data[r.key], cls = have ? 'have' : 'miss';
+      var mk = function () { return el('span', { class: 'pk-mk' }, el('span', { 'aria-hidden': 'true', text: have ? '✓' : '✕' }), el('span', { class: 'vh', text: have ? '入っている: ' : '足りない: ' })); };
+      var tr = el('tr', { class: cls }, el('th', { scope: 'row' }, mk(), el('span', { class: 'nm', text: r.name })));
+      if (narrow) {
+        var dl = el('dl');
+        t.cols.forEach(function (c) { dl.appendChild(el('dt', { text: G.pickHead(c) })); dl.appendChild(el('dd', null, pickCell(c, r.vals[c]))); });
+        cards.appendChild(el('li', { class: cls }, el('p', { class: 'pk-ch' }, mk(), el('strong', { text: r.name })), dl));
+      } else {
+        t.cols.forEach(function (c) { tr.appendChild(el('td', null, pickCell(c, r.vals[c]))); });
+        tb.appendChild(tr);
+      }
+    });
+    box.appendChild(narrow ? cards : el('div', { class: (inDialog ? '' : 'tbl ') + 'pk-tbl' }, el('table', { class: 't pick' }, el('thead', null, hr), tb)));
+  }
+  /** 幅が 860 をまたいだら、出ている表を、その幅の形で描き直す */
+  function onPickWidth() { pickSig = ''; if (!$('pickBox').hidden) renderNotes(); if (!$('pickDlg').hidden) renderPick($('pickDlgBody'), pickKeys(state.month), true); }
+  if (PICK_NARROW.addEventListener) PICK_NARROW.addEventListener('change', onPickWidth); else if (PICK_NARROW.addListener) PICK_NARROW.addListener(onPickWidth); // 古い Safari は addListener
+  var pickSig = '';
+  /** 足りない間: 2 の列は細い帯だけにして、右の列に「足りない n本 — GS で選ぶ物」 */
+  function renderWait(short) {
+    $('colOut').classList.toggle('wait', short);
+    var box = $('pickBox');
+    if (!short) { box.hidden = true; return; }
+    var keys = pickKeys(state.month), miss = keys.filter(function (k) { return !state.slots.data[k]; }).length;
+    box.hidden = false;
+    var sig = state.month + '#' + state.gen + '#' + keys.map(function (k) { return k + (state.slots.data[k] ? '1' : '0'); }).join();
+    if (sig === pickSig) return; // 同じ表を描き直さない（開いた店の名前を閉じない）
+    pickSig = sig;
+    var h = $('pickHead'); clear(h);
+    h.appendChild(el('span', { class: 'pk-mk', 'aria-hidden': 'true', text: '✕' }));
+    h.appendChild(el('span', { text: '足りない ' + miss + '本 — GS で選ぶ物' }));
+    h.appendChild(el('span', { class: 'pk-of', text: mLabel(state.month) + '・' + GEN_NAME[state.gen] }));
+    renderPick($('pickBody'), keys, false);
+  }
+  /** そろった後: 1 の札から、同じ表を重なる画面で開く（Esc・戻るで閉じ、札に戻る） */
+  function openPick() {
+    var keys = pickKeys(state.month);
+    $('pickDlgTitle').textContent = 'GS で選ぶ物 — ' + mLabel(state.month) + '・' + GEN_NAME[state.gen] + '（' + keys.length + '本）';
+    renderPick($('pickDlgBody'), keys, true);
+    $('pickDlg').hidden = false; $('pickClose').focus();
+  }
+  function closePick() { $('pickDlg').hidden = true; var b = $('pickOpen'); if (b) b.focus(); }
+  $('pickClose').addEventListener('click', closePick);
+  $('pickDlg').addEventListener('click', function (e) { if (e.target === this) closePick(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('pickDlg').hidden) closePick(); });
+
   // ---------- ③ の表: 作った本の中身を Excel と同じ見た目で（値・表示形式・字・塗り・罫線・結合・列の幅・行の高さ） ----------
   //   本は 部門別／惣菜 の切り替え、6 エリアはシートのタブ。見出しの行は写しで上に残り、分類２名・分類３名の列は横に送っても残る。
   var xlStyle = null, shownKey = '';
@@ -583,7 +670,7 @@
     var outs = state.outputs, wrap = $('xlWrap'), bar = $('xlBar');
     var left = wrap.scrollLeft; // 横の位置（シートを替えても同じ列を見比べる）は、画面を書き換える前に読む（後で読むと、前の表の形を数え直す）
     if (!outs || !outs.ok || !outs.books || state.building) {
-      bar.hidden = true; clear(wrap); shownKey = '';
+      bar.hidden = true; $('xlCap').hidden = true; clear(wrap); shownKey = '';
       wrap.hidden = !state.building;
       if (state.building) wrap.appendChild(el('p', { class: 'empty' }, el('span', { class: 'spin', 'aria-hidden': 'true' }), GEN_NAME[state.gen] + 'の本を作っています…'));
       return;
@@ -594,6 +681,7 @@
     BOOKS.forEach(function (bk) { bt.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': bk === b ? 'true' : 'false', text: BOOK[bk].label, on: { click: function () { showSheet(bk, state.view.sheet); } } })); });
     o.sheets.forEach(function (s, j) { st.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': j === i ? 'true' : 'false', text: s.name, on: { click: function () { showSheet(b, j); } } })); });
     bar.hidden = false;
+    $('xlCap').textContent = mLabel(state.month) + '（' + periodOfYm(state.month).range + '月の累計）・' + GEN_NAME[state.gen] + '・' + BOOK[b].label + '・' + o.sheets[i].name; $('xlCap').hidden = false;
     var key = state.buildKey + '#' + b + '#' + i;
     if (key === shownKey && wrap.firstChild) return; // 同じ表を描き直さない
     shownKey = key;
@@ -693,11 +781,11 @@
   }
   $('loadLog').addEventListener('click', loadLog);
   function updateCounts() {
-    $('cnt-intake').textContent = String(state.files.filter(function (e) { return e.kind === 'done' && (e.result === '入れた' || e.result === '入れ替えた'); }).length);
+    $('cnt-make').textContent = GENS.reduce(function (a, g) { var o = g === state.gen ? state.outputs : outputsOf(g); return a + (o && o.ok ? Object.keys(o.books || {}).length : 0); }, 0) + '/4'; // 4つの本のうち、できた数
     var need = neededFor(state.month), have = need.filter(function (k) { return state.slots.data[k]; }).length;
     $('cnt-slots').textContent = need.length ? have + '/' + need.length : String(state.slots.list.length);
-    $('cnt-outputs').textContent = String(GENS.reduce(function (a, g) { var o = g === state.gen ? state.outputs : outputsOf(g); return a + (o && o.ok ? Object.keys(o.books || {}).length : 0); }, 0)); // 4つの本のうち、できた数
     $('cnt-undo').textContent = String(isPO() ? state.slots.list.filter(function (x) { return x.ver; }).length : 0);
+    $('cnt-templates').textContent = String(state.templates ? state.templates.size : 0);   // 管理を開く前から、木に数を出す
   }
 
   // ---------- ⑥ 入れた書き出しを戻す（管理者） ----------
@@ -801,9 +889,9 @@
       });
       res.hidden = !out.length;
       undoBusy = false;
-      await refresh(); // ②③ をその場で描き直す（窓口へは行かない）
+      await refresh(); // 升の表と「作る」をその場で描き直す（窓口へは行かない）
       clear(msg);
-      msg.textContent = d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '前の版に戻した ' + cnt.back + ' 本・空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。② と ③ も描き直しました。';
+      msg.textContent = d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '前の版に戻した ' + cnt.back + ' 本・空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。升の表と「作る」も描き直しました。';
       window.__yakuinUndoMs = performance.now() - t0; // 速さを測る道具が読む
       loadLog(); // 記録は裏で読み直す（待たない）
     } catch (e) { clear(msg); msg.textContent = e.message; }
@@ -845,23 +933,60 @@
     requestAnimationFrame(step);
     setTimeout(function () { if (Math.abs(window.scrollY - y) > 4) window.scrollTo(0, y); spy(); }, dur + 90);
   }
+  // 画面は2つ: 作る（1 入れる・2 保存する）／管理（PO だけ・入っている書き出し・ひな形・記録・戻す）
+  var ADMIN_SECS = ['slots', 'templates', 'log', 'undo'];
+  var SCREEN_OF = { make: 'make', colIn: 'make', colOut: 'make', admin: 'admin', slots: 'admin', templates: 'admin', log: 'admin', undo: 'admin' };
+  /** 画面を替える（管理は PO だけ・中身は開いたときに描く） */
+  function showScreen(scr) {
+    if (scr === 'admin' && !isPO()) scr = 'make';
+    var changed = state.screen !== scr;
+    state.screen = scr;
+    $('make').hidden = scr !== 'make';
+    $('admin').hidden = scr !== 'admin';
+    var b = $('adminBtn'), open = scr === 'admin';   // 帯の札は「開く／閉じる」の操作だけ（いまいる所の印は左のサイドの木）
+    b.textContent = open ? '✕' : '管理'; if (open) b.appendChild(el('span', { class: 'mid', text: ' 管理を閉じる' })); b.title = open ? '管理を閉じて「作る」へ戻る' : '管理（PO だけ）を開く'; b.setAttribute('aria-label', b.title);
+    if (changed && scr === 'admin') renderAdmin();
+    if (changed) requestAnimationFrame(floatHeaders.refresh);
+    spy();
+  }
   function jumpTo(id) {
-    var sec = $(id); if (!sec || sec.hidden) return;
-    state.navStack.push(window.scrollY); $('back').disabled = false;
-    var bar = document.querySelector('header.top').getBoundingClientRect().bottom;
-    scrollToY(window.scrollY + sec.getBoundingClientRect().top - bar - 12);
-    sec.classList.remove('lit'); void sec.offsetWidth; sec.classList.add('lit');
+    var scr = SCREEN_OF[id]; if (!scr || (scr === 'admin' && !isPO())) return;
+    state.navStack.push({ screen: state.screen, y: window.scrollY }); $('back').disabled = false;
+    var moved = scr !== state.screen;
+    if (moved) { showScreen(scr); window.scrollTo(0, 0); }
+    var sec = $(id);
+    if (id !== scr && sec && !sec.hidden) {
+      var bar = document.querySelector('header.top').getBoundingClientRect().bottom;
+      var y = Math.max(0, window.scrollY + sec.getBoundingClientRect().top - bar - 12);
+      if (moved) window.scrollTo(0, y); else scrollToY(y);
+      sec.classList.remove('lit'); void sec.offsetWidth; sec.classList.add('lit');
+    } else if (!moved) scrollToY(0);
+    spy();
     closeSide();
   }
   document.querySelectorAll('#tree a').forEach(function (a) { a.addEventListener('click', function (e) { e.preventDefault(); jumpTo(a.getAttribute('data-sec')); }); });
-  $('back').addEventListener('click', function () { if (!state.navStack.length) return; scrollToY(state.navStack.pop()); $('back').disabled = !state.navStack.length; });
-  $('totop').addEventListener('click', function () { if (window.scrollY > 4) { state.navStack.push(window.scrollY); $('back').disabled = false; } scrollToY(0); });
+  $('adminBtn').addEventListener('click', function () { jumpTo(state.screen === 'admin' ? 'make' : 'admin'); });
+  $('back').addEventListener('click', function () {
+    if (!state.navStack.length) return;
+    var p = state.navStack.pop();
+    if (p.screen !== state.screen) { showScreen(p.screen); window.scrollTo(0, p.y); spy(); } else scrollToY(p.y);
+    $('back').disabled = !state.navStack.length;
+  });
+  $('totop').addEventListener('click', function () { if (window.scrollY > 4) { state.navStack.push({ screen: state.screen, y: window.scrollY }); $('back').disabled = false; } scrollToY(0); });
+  /** サイドの木の印: 作る＝「作る」に／管理＝「管理」に色の面と、いま見ている段（入っている書き出し・ひな形・記録・戻す）に「いまここ」 */
   function spy() {
-    var bar = document.querySelector('header.top').getBoundingClientRect().bottom + 40;
-    var cur = 'intake';
-    document.querySelectorAll('main section.screen').forEach(function (s) { if (!s.hidden && s.getBoundingClientRect().top <= bar) cur = s.id; });
-    if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { var vis = Array.prototype.filter.call(document.querySelectorAll('main section.screen'), function (s) { return !s.hidden && s.getBoundingClientRect().top < window.innerHeight; }); if (vis.length) cur = vis[vis.length - 1].id; }
-    document.querySelectorAll('#tree a').forEach(function (a) { a.setAttribute('aria-current', a.getAttribute('data-sec') === cur ? 'true' : 'false'); });
+    var cur = state.screen;
+    if (cur === 'admin') {
+      var bar = document.querySelector('header.top').getBoundingClientRect().bottom + 40, secs = ADMIN_SECS.map($).filter(function (s) { return s && !s.hidden; });
+      cur = secs.length ? secs[0].id : 'admin';
+      secs.forEach(function (s) { if (s.getBoundingClientRect().top <= bar) cur = s.id; });
+      if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2) { var vis = secs.filter(function (s) { return s.getBoundingClientRect().top < window.innerHeight; }); if (vis.length) cur = vis[vis.length - 1].id; }
+    }
+    document.querySelectorAll('#tree a').forEach(function (a) {
+      var sec = a.getAttribute('data-sec');
+      a.setAttribute('aria-current', sec === cur ? 'true' : 'false');
+      a.classList.toggle('in', sec === state.screen); // いまの画面（親）に色の面
+    });
   }
   var spyRaf = 0;
   window.addEventListener('scroll', function () { if (document.visibilityState === 'hidden') { spy(); return; } if (!spyRaf) spyRaf = requestAnimationFrame(function () { spyRaf = 0; spy(); }); }, { passive: true });
@@ -913,7 +1038,8 @@
   })();
 
   // ---------- 利用ガイド（本文は窓口から・決まったタグだけ残して出す・目次と本文が連動） ----------
-  var ALLOW = { SECTION: ['id', 'data-role'], H3: ['id'], P: ['class'], UL: [], OL: [], LI: [], DL: ['class'], DT: [], DD: [], STRONG: [], BR: [], FIGURE: ['class'], BUTTON: ['type', 'data-go'], SPAN: ['class'], DETAILS: [], SUMMARY: [],
+  var ALLOW = { SECTION: ['id', 'data-role'], H3: ['id'], P: ['class'], UL: ['class'], OL: [], LI: [], DL: ['class'], DT: [], DD: [], STRONG: [], BR: [], FIGURE: ['class'], BUTTON: ['type', 'data-go'], SPAN: ['class'], DETAILS: ['class'], SUMMARY: [],
+    TABLE: ['class'], THEAD: [], TBODY: [], TR: [], TH: ['scope'], TD: [], // GS で選ぶ物の表（0.4.3）
     svg: ['viewBox', 'role', 'aria-label'], rect: ['x', 'y', 'width', 'height', 'rx', 'class'], text: ['x', 'y', 'class'], path: ['d', 'class'], circle: ['cx', 'cy', 'r', 'class'] };
   function sanitizeGuide(html) {
     var doc = new DOMParser().parseFromString('<div>' + String(html || '') + '</div>', 'text/html');
@@ -925,7 +1051,7 @@
         var allow = ALLOW[name];
         if (!allow) { clean(n, out); return; } // 知らないタグは中の字だけ残す
         var e = n.namespaceURI === 'http://www.w3.org/2000/svg' ? document.createElementNS('http://www.w3.org/2000/svg', name) : document.createElement(name);
-        allow.forEach(function (a) { if (n.hasAttribute(a)) { var v = n.getAttribute(a); if (a === 'data-go' && !/^(intake|slots|outputs|templates|log|undo)$/.test(v)) return; if (a === 'type' && v !== 'button') return; e.setAttribute(a, v); } });
+        allow.forEach(function (a) { if (n.hasAttribute(a)) { var v = n.getAttribute(a); if (a === 'data-go' && !/^(make|colIn|colOut|admin|slots|templates|log|undo)$/.test(v)) return; if (a === 'type' && v !== 'button') return; e.setAttribute(a, v); } });
         clean(n, e); out.appendChild(e);
       });
     }
@@ -995,5 +1121,5 @@
   renderAll(); spy();
   if (!C.gasUrl) showLogin('窓口のアドレスがまだ設定されていません（公開の準備の前の画面です）。');
   else resume();
-  window.__yakuin = { state: state, jumpTo: jumpTo, addFiles: addFiles, devAdd: devAdd, floatHeaders: floatHeaders };
+  window.__yakuin = { state: state, jumpTo: jumpTo, showScreen: showScreen, addFiles: addFiles, devAdd: devAdd, floatHeaders: floatHeaders };
 })();
