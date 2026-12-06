@@ -1,4 +1,4 @@
-// 役員資料（販売実績表）の画面（0.4.4）: 画面は「作る」と「管理（PO だけ）」の2つ。
+// 役員資料（販売実績表）の画面（0.4.5）: 画面は「作る」と「管理（PO だけ）」の2つ。
 //   作る＝1画面2列: 左「1 書き出しを入れる」（GS の 06-2 の書き出しを何本でも → 中身で置き場を見分けて確かめ、窓口に置き場ごとの数を覚える・
 //   結果とそろい具合は受け口のすぐ下）／右「2 できあがりを保存する」（4つの本＝①新分類・②旧分類 × 部門別・惣菜。どれも 6 エリアのシート・
 //   Excel と同じ見た目の表）。いま次にする段（足りない物がある間は 1・そろったら 2）の見出しに色の面。
@@ -12,7 +12,7 @@
   'use strict';
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx, V = window.YakuinView;
-  var APP_BUILD = 'yakuin-web-0.4.4'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.4.5'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
@@ -859,7 +859,7 @@
       tb.appendChild(el('tr', { class: 'pickrow', 'data-key': x.key, on: { click: function (ev) { pickUndo(x.key, ev); } } },
         el('td', null, el('button', { type: 'button', class: 'pick', 'aria-pressed': 'false' }, el('span', { class: 'pk', 'aria-hidden': 'true' }), el('span', { text: labelOfKey(x.key) }))),
         el('td', { text: x.outputAt }),
-        el('td', null, x.back ? el('span', { text: '前の版に戻る（出力日時 ' + x.back + '）' }) : el('span', null, tag('warn', '空になる'), uses[x.key] ? el('span', { class: 'sub', text: uses[x.key].join('・') + 'の★が作れなくなる' }) : null)),
+        el('td', null, el('span', null, tag('warn', '空になる'), uses[x.key] ? el('span', { class: 'sub', text: uses[x.key].join('・') + 'の★が作れなくなる' }) : null)), // 戻すと必ず空（前の版には戻さない・0.4.5）
         el('td', { text: x.by }),
         el('td', { text: x.at })));
     });
@@ -896,7 +896,7 @@
     clearTimeout(undoTimer); delete go.dataset.sure;
     undoSlots();
   });
-  var UNDO_TAG = { back: ['ok', '戻した'], empty: ['ok', '空にした'], already: ['gray', 'もう戻っていた'], moved: ['warn', '入れ替わっていた'], ng: ['ng', '✕ 戻せない'] };
+  var UNDO_TAG = { empty: ['ok', '空にした'], already: ['gray', 'もう戻っていた'], moved: ['warn', '入れ替わっていた'], ng: ['ng', '✕ 戻せない'] };
   async function undoSlots() {
     var items = undoList().filter(function (x) { return state.undoPick.has(x.key); }).map(function (x) { return { key: x.key, ver: x.ver }; });
     if (!items.length) return;
@@ -909,11 +909,11 @@
       var d = await callGAS('undoSlots', { items: items }, rid());
       if (d.slots) setSlots(d.slots);
       state.undoPick.clear(); state.openCell = ''; undoAnchor = '';
-      var out = d.results || [], cnt = { back: 0, empty: 0, other: 0 }, gone = {};
+      var out = d.results || [], cnt = { empty: 0, other: 0 }, gone = {};
       out.forEach(function (r) {
-        if (r.status === 'back' || r.status === 'empty') { cnt[r.status]++; gone[r.key + '@' + r.outputAt] = true; } else cnt.other++;
+        if (r.status === 'empty') { cnt.empty++; gone[r.key + '@' + r.outputAt] = true; } else cnt.other++;
         var t = UNDO_TAG[r.status] || UNDO_TAG.ng;
-        var text = r.status === 'back' ? '前の版（出力日時 ' + r.backTo + '）に戻しました。' : r.status === 'empty' ? '空にしました（出力日時 ' + r.outputAt + ' の物を入れなかったことに）。' : (r.message || '');
+        var text = r.status === 'empty' ? '空にしました（出力日時 ' + r.outputAt + ' の物を入れなかったことに）。' : (r.message || '');
         res.appendChild(el('li', null, tag(t[0], t[1]), el('strong', { text: (r.label || String(r.key || '')) + ' ' }), el('span', { text: text })));
       });
       res.hidden = !out.length;
@@ -922,7 +922,7 @@
       undoBusy = false;
       await refresh(); // 升の表と「作る」をその場で描き直す（窓口へは行かない）
       clear(msg);
-      msg.textContent = (d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '前の版に戻した ' + cnt.back + ' 本・空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。升の表と「作る」も描き直しました。') + (note ? ' ' + note : '');
+      msg.textContent = (d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。升の表と「作る」も描き直しました。') + (note ? ' ' + note : '');
       window.__yakuinUndoMs = performance.now() - t0; // 速さを測る道具が読む
       loadLog(); // 記録は裏で読み直す（待たない）
     } catch (e) { clear(msg); msg.textContent = e.message; }
