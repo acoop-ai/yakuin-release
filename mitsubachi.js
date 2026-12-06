@@ -1,5 +1,5 @@
-/* >>> mitsubachi 0.3.2・正の印 b098884ed5e0・mitsubachi.js の写し（_共通\ミツバチ から make_copies.py が書く・手で直さない） <<< */
-/* ミツバチの共通部品 0.3.2（段0・2026-11-24／0.3.0＝待ちのハチが 8 の字に飛ぶ・0.3.1＝8 の字で奥へ行って手前へ戻る・2026-11-25／0.3.2＝待ち・エラーのカードを置いた場所の真ん中に・2026-12-03）— 正はこのファイル（Desktop\ClaudeCode\_共通\ミツバチ\mitsubachi.js）
+/* >>> mitsubachi 0.3.3・正の印 a4432ea79cf0・mitsubachi.js の写し（_共通\ミツバチ から make_copies.py が書く・手で直さない） <<< */
+/* ミツバチの共通部品 0.3.3（段0・2026-11-24／0.3.0＝待ちのハチが 8 の字に飛ぶ・0.3.1＝8 の字で奥へ行って手前へ戻る・2026-11-25／0.3.2＝待ち・エラーのカードを置いた場所の真ん中に・2026-12-03／0.3.3＝幕の中の窓の送る本文も真ん中に・2026-12-06）— 正はこのファイル（Desktop\ClaudeCode\_共通\ミツバチ\mitsubachi.js）
    - 各システムは版を作るときに make_copies.py で写す（手で直さない・動いている最中に読みに行かない）。写しが正と同じかは check_copies.py で数える。
    - 絵は2案だけ: B もふはち（既定）・C むぎわらはち。使う人が選ぶ（setStyle・ブラウザに覚える。覚えられない端末でも B で動く）。
    - 画像ファイル・外の読み込みなし（通信が切れても絵は崩れない）。絵は部品の中で SVG の字を組む。外から来た値は絵に入れない（案・角度・大きさは決まった物だけ受ける）。
@@ -13,7 +13,7 @@
    - 質感のフィルタ・鉛筆の線は既定で外す（重さを測って決めた: 提案書 V1「6 速さと守り」）。 */
 (function (G) {
   'use strict';
-  var VERSION = '0.3.2';
+  var VERSION = '0.3.3';
   var CHEEK = '#F08A78', DARK = '#2A170A';
   var own = function (o, k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k); };
   var STYLES = {
@@ -291,12 +291,15 @@
      place: 'center'（既定）＝host の中に箱（.mb-place）を作り、その真ん中にカードを置く。箱はカードを出す時に作り（すぐ終わる待ちでは何も作らない）、end() で消す。
        箱の大きさは mitsubachi.css（幅は host いっぱい・高さは host の高さ、無ければ --mb-place-min＝既定 280px）。
        幕（position: fixed で中身を真ん中に寄せる覆い）の中では、幕がもう真ん中に寄せているので、箱は形を持たない（.mb-place-layer＝display: contents・0.3.1 と同じ見え方）。
+       0.3.3: 幕の中の窓の、送る本文の枠（overflow: auto・scroll）の中は幕と見なさない＝箱を作る。幕が寄せるのは窓だけで、本文の中は寄せない（2026-12-06 役員資料 0.4.7 の利用ガイドで左上に出た・PO「また利用ガイドのハチが左上に」）。
      place: 'inline'＝行の中の札（段の頭など）。箱を作らず host にそのまま置く（0.3.1 と同じ）。決まった2つの値だけ受ける（ほかの値は center） */
   function inLayer(host) {
     if (typeof G.getComputedStyle !== 'function') return false;
     for (var n = host; n && n.nodeType === 1 && n !== document.body && n !== document.documentElement; n = n.parentNode) {
       var cs = G.getComputedStyle(n);
-      if (cs && cs.position === 'fixed') return cs.alignItems === 'center';   // いちばん近い固定の箱が、中身を真ん中に寄せる幕か（固定の本文の枠なら、箱を作る）
+      if (!cs) continue;
+      if (cs.position === 'fixed') return cs.alignItems === 'center';   // いちばん近い固定の箱が、中身を真ん中に寄せる幕か（固定の本文の枠なら、箱を作る）
+      if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') return false;   // 幕より手前に送る本文の枠＝幕の中の窓の本文（0.3.3）
     }
     return false;
   }
