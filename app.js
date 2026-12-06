@@ -1,4 +1,4 @@
-// 役員資料（販売実績表）の画面（0.4.3）: 画面は「作る」と「管理（PO だけ）」の2つ。
+// 役員資料（販売実績表）の画面（0.4.4）: 画面は「作る」と「管理（PO だけ）」の2つ。
 //   作る＝1画面2列: 左「1 書き出しを入れる」（GS の 06-2 の書き出しを何本でも → 中身で置き場を見分けて確かめ、窓口に置き場ごとの数を覚える・
 //   結果とそろい具合は受け口のすぐ下）／右「2 できあがりを保存する」（4つの本＝①新分類・②旧分類 × 部門別・惣菜。どれも 6 エリアのシート・
 //   Excel と同じ見た目の表）。いま次にする段（足りない物がある間は 1・そろったら 2）の見出しに色の面。
@@ -12,7 +12,7 @@
   'use strict';
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx, V = window.YakuinView;
-  var APP_BUILD = 'yakuin-web-0.4.3'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.4.4'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
@@ -180,6 +180,26 @@
     return out;
   }
   function defaultMonth(opts) { for (var i = opts.length - 1; i >= 0; i--) if (readyFor(opts[i])) return opts[i]; return opts[opts.length - 1] || ''; }
+  /** 書き出しを戻した・消したあと: 作る月が作れなくなったら、作れるいちばん新しい月へ移す（作れる月が無ければ、選んでいた月のまま）→ 画面に出す1文（何も変わらなければ ''） */
+  function toMakeableMonth(before) {
+    if (state.month && !readyFor(state.month)) {
+      var opts = monthOptions(), to = '';
+      for (var i = opts.length - 1; i >= 0 && !to; i--) if (readyFor(opts[i])) to = opts[i];
+      if (to) { state.month = to; state.monthPicked = false; }
+      else if (before && opts.indexOf(before) >= 0) state.month = before; // setSlots が新しい月へ動かしていても戻す
+      state.openCell = '';
+    }
+    if (!state.month || !readyFor(state.month)) return '作れる月がありません（足りない物は「作る」に出ています）。';
+    return before && state.month !== before ? '作る月を ' + mLabel(state.month) + '（4-' + Number(state.month.slice(4)) + '月）へ移しました（' + mLabel(before) + 'は足りなくなったため）。' : '';
+  }
+  /** 戻した・消した書き出しを、同じ画面でもう一度入れられるように: 一覧の行の結果を変え、同じファイルの見分け（名前と大きさ）から外す。gone＝{ 置き場の鍵@出力日時: true } */
+  function releaseFiles(gone, result, text) {
+    var n = 0;
+    state.files.forEach(function (e) {
+      if (e.slot && e.kind !== 'ng' && gone[e.slot.key + '@' + e.outputAt]) { e.kind = 'done'; e.result = result; e.text = text; e.key = ''; n++; }
+    });
+    if (n) renderFiles();
+  }
 
   // ---------- 入れる ----------
   $('pick').addEventListener('click', function (e) { e.stopPropagation(); $('file').click(); });
@@ -391,7 +411,7 @@
     sel.disabled = opts.length < 2;
   }
   $('month').addEventListener('change', function () { state.month = this.value; state.monthPicked = true; state.openCell = ''; refresh(); });
-  var RESULT_TAG = { '入れた': 'ok', '入れ替えた': 'ok', '同じ': 'gray', '古い': 'warn', '使わない': 'gray', '入れています…': 'gray', 'やめた': 'gray' };
+  var RESULT_TAG = { '入れた': 'ok', '入れ替えた': 'ok', '同じ': 'gray', '古い': 'warn', '使わない': 'gray', '入れています…': 'gray', 'やめた': 'gray', '戻した': 'gray', '消した': 'gray' };
   /** 入れた結果（受け口のすぐ下）: 1行目に本数のまとめ → そろい具合（needBox）→ 人が手を打つ ✕・聞く の行だけ → 全部の行は「全部を見る」の中（開いたときに描く）。
    *  使わない（同じ置き場の古い書き出し＝自動で外した物）は本文に出さない（1行目の本数と「全部を見る」で足りる） */
   function renderFiles() {
@@ -413,6 +433,8 @@
       ['使わない', cnt(function (e) { return e.kind === 'skip'; }), ''],
       ['聞く', cnt(function (e) { return e.kind === 'older'; }), 'warn'],
       ['やめた', cnt(function (e) { return e.kind === 'done' && e.result === 'やめた'; }), ''],
+      ['戻した', cnt(function (e) { return e.kind === 'done' && e.result === '戻した'; }), ''],
+      ['消した', cnt(function (e) { return e.kind === 'done' && e.result === '消した'; }), ''],
       ['✕', cnt(function (e) { return e.kind === 'ng'; }), 'ng'],
       ['入れています', cnt(function (e) { return e.kind === 'sending' || e.kind === 'reading' || e.kind === 'slot'; }), '']];
     p.appendChild(el('strong', { text: f.length + '本' }));
@@ -528,7 +550,13 @@
   async function deleteSlot(key, btn) {
     if (!btn.dataset.sure) { var was = btn.textContent; btn.dataset.sure = '1'; btn.textContent = 'もう一度押すと消す'; setTimeout(function () { if (btn.isConnected) { delete btn.dataset.sure; btn.textContent = was; } }, 4000); return; }
     btn.disabled = true;
-    try { var d = await callGAS('deleteSlot', { key: key }, rid()); setSlots(d.slots); state.openCell = ''; $('slotsMsg').textContent = labelOfKey(key) + 'を消しました（窓口には「消した」として残っています）。'; await refresh(); loadLog(); }
+    try {
+      var had = state.slots.data[key], before = state.month;
+      var d = await callGAS('deleteSlot', { key: key }, rid()); setSlots(d.slots); state.openCell = '';
+      if (had) { var gone = {}; gone[key + '@' + had.outputAt] = true; releaseFiles(gone, '消した', '消しました（同じ書き出しをもう一度入れられます）。'); }
+      var note = toMakeableMonth(before);
+      $('slotsMsg').textContent = labelOfKey(key) + 'を消しました（窓口には「消した」として残っています）。' + (note ? ' ' + note : ''); await refresh(); loadLog();
+    }
     catch (e) { $('slotsMsg').textContent = e.message; btn.disabled = false; }
   }
   /** 次に入れる月: ①の入っている新しい月の次（無ければ、はじめの累計の次の月） */
@@ -877,21 +905,24 @@
     msg.appendChild(el('span', { class: 'spin', 'aria-hidden': 'true' })); msg.appendChild(document.createTextNode('戻しています… ' + items.length + ' 本'));
     var t0 = performance.now();
     try {
+      var before = state.month;
       var d = await callGAS('undoSlots', { items: items }, rid());
       if (d.slots) setSlots(d.slots);
       state.undoPick.clear(); state.openCell = ''; undoAnchor = '';
-      var out = d.results || [], cnt = { back: 0, empty: 0, other: 0 };
+      var out = d.results || [], cnt = { back: 0, empty: 0, other: 0 }, gone = {};
       out.forEach(function (r) {
-        if (r.status === 'back' || r.status === 'empty') cnt[r.status]++; else cnt.other++;
+        if (r.status === 'back' || r.status === 'empty') { cnt[r.status]++; gone[r.key + '@' + r.outputAt] = true; } else cnt.other++;
         var t = UNDO_TAG[r.status] || UNDO_TAG.ng;
         var text = r.status === 'back' ? '前の版（出力日時 ' + r.backTo + '）に戻しました。' : r.status === 'empty' ? '空にしました（出力日時 ' + r.outputAt + ' の物を入れなかったことに）。' : (r.message || '');
         res.appendChild(el('li', null, tag(t[0], t[1]), el('strong', { text: (r.label || String(r.key || '')) + ' ' }), el('span', { text: text })));
       });
       res.hidden = !out.length;
+      releaseFiles(gone, '戻した', '入れなかったことにしました（同じ書き出しをもう一度入れられます）。');
+      var note = toMakeableMonth(before);
       undoBusy = false;
       await refresh(); // 升の表と「作る」をその場で描き直す（窓口へは行かない）
       clear(msg);
-      msg.textContent = d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '前の版に戻した ' + cnt.back + ' 本・空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。升の表と「作る」も描き直しました。';
+      msg.textContent = (d.duplicate ? '同じ操作が先に届いていました（もう戻っています）。' : '前の版に戻した ' + cnt.back + ' 本・空にした ' + cnt.empty + ' 本' + (cnt.other ? '・何もしなかった ' + cnt.other + ' 本' : '') + '。升の表と「作る」も描き直しました。') + (note ? ' ' + note : '');
       window.__yakuinUndoMs = performance.now() - t0; // 速さを測る道具が読む
       loadLog(); // 記録は裏で読み直す（待たない）
     } catch (e) { clear(msg); msg.textContent = e.message; }
