@@ -1,1 +1,1 @@
-window.__yakuinVer&&window.__yakuinVer("yakuin-web-0.4.5");
+window.__yakuinVer&&window.__yakuinVer("yakuin-web-0.4.6");

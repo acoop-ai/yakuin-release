@@ -1,4 +1,4 @@
-// 役員資料（販売実績表）の画面（0.4.5）: 画面は「作る」と「管理（PO だけ）」の2つ。
+// 役員資料（販売実績表）の画面（0.4.6）: 画面は「作る」と「管理（PO だけ）」の2つ。
 //   作る＝1画面2列: 左「1 書き出しを入れる」（GS の 06-2 の書き出しを何本でも → 中身で置き場を見分けて確かめ、窓口に置き場ごとの数を覚える・
 //   結果とそろい具合は受け口のすぐ下）／右「2 できあがりを保存する」（4つの本＝①新分類・②旧分類 × 部門別・惣菜。どれも 6 エリアのシート・
 //   Excel と同じ見た目の表）。いま次にする段（足りない物がある間は 1・そろったら 2）の見出しに色の面。
@@ -12,7 +12,7 @@
   'use strict';
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx, V = window.YakuinView;
-  var APP_BUILD = 'yakuin-web-0.4.5'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.4.6'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
@@ -841,9 +841,15 @@
     var list = undoList(), have = {};
     undoKeys = list.map(function (x) { have[x.key] = true; return x.key; });
     state.undoPick.forEach(function (k) { if (!have[k]) state.undoPick.delete(k); });
-    // まとめて選ぶ（入っている期間だけ・押すと全部を選ぶ／もう一度で外す）
-    var groups = {};
-    list.forEach(function (x) { var p = x.from + '-' + x.to; (groups[p] = groups[p] || { name: periodName(x), keys: [] }).keys.push(x.key); });
+    // まとめて選ぶ（入っている期間だけ・押すと全部を選ぶ／もう一度で外す）。並び＝はじめの累計 → 足す店 → 月
+    //   足す店（9月閉店・旧GS の 4〜9月と9月）は店の札にまとめる: はじめに入れる物で、4〜8月の★にも要る（4〜9月 − 9月）。
+    //   月の札に混ぜると、9月を全部戻したとき 8月も作れなくなり、作る月が 4-9 のまま動けない（0.4.6）
+    var groups = {}, extra = {};
+    (state.targets && state.targets.extra || []).forEach(function (e) { extra[e.area] = true; });
+    list.forEach(function (x) {
+      var ex = extra[x.area] === true, p = ex ? '1|' + x.area : (x.from === x.to ? '2|' : '0|') + x.from + '-' + x.to;
+      (groups[p] = groups[p] || { name: ex ? x.area : periodName(x), keys: [] }).keys.push(x.key);
+    });
     Object.keys(groups).sort().forEach(function (p) {
       var g = groups[p];
       g.btn = el('button', { type: 'button', class: 'chip', text: g.name + 'を全部（' + g.keys.length + '）', on: { click: function () { var all = g.keys.every(function (k) { return state.undoPick.has(k); }); g.keys.forEach(function (k) { if (all) state.undoPick.delete(k); else state.undoPick.add(k); }); syncUndo(); } } });
