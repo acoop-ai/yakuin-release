@@ -4,6 +4,7 @@
 //   - 種類: 抽出条件の 分類１名・分類２名
 //   - エリア: 抽出条件の グループ１名・グループ２名・店舗名 が、窓口の条件（gas/Targets.gs の areas・extra）のどれかと同じ集まり（並びは問わない）
 //   - 期間: 1か月分（from＝to）か、はじめに1回だけ入れる累計（4月〜first.to・足す店は 4月〜extra.to）
+//   - 年度（0.4.7）: はじめの累計と足す店は、その年度（first.fy・extra[].fy）だけ。ほかの年度は 4月から1か月ずつ（yearOf）
 //   エリアの名前・店の名前は、ここに置かない（窓口がログインのあとに返す targets にある）。
 (function (root) {
   'use strict';
@@ -54,6 +55,16 @@
     var w = whereText(whereOf(a, gen, kind));
     return '(([年月] >= ' + from + ')かつ([年月] <= ' + to + ')' + (w ? 'かつ(' + w + ')' : '') + 'かつ([既存店区分] = ' + targets.kizon.join(' または ') + ')かつ(' + kindText(kind) + '))';
   }
+  /** 年月（YYYYMM）→ 年度（4月の年） */
+  function fyOfYm(ym) { ym = String(ym); var y = Number(ym.slice(0, 4)), m = Number(ym.slice(4, 6)); return m >= 4 ? y : y - 1; }
+  /**
+   * その年度の決まり（0.4.7）→ { start: はじめの年度か, firstTo: はじめの1本の終わりの月 'MM'（ほかの年度は '04'＝4月の1か月分）, extra: [その年度に足す店] }
+   *   はじめの累計（first）と足す店（extra）は、fy の年度だけ。fy の無い古い条件は、どの年度にも当てる（前と同じ）
+   */
+  function yearOf(targets, fy) {
+    var f = targets.first || {}, start = f.fy == null || Number(f.fy) === Number(fy);
+    return { start: start, firstTo: start ? f.to : '04', extra: (targets.extra || []).filter(function (e) { return e.fy == null ? start : Number(e.fy) === Number(fy); }) };
+  }
   function areaSpec(targets, area) { return targets.areas.concat(targets.extra || []).filter(function (a) { return a.area === area; })[0] || null; }
 
   /**
@@ -84,17 +95,22 @@
     if (c.ops.length) why.push('「=」でない比べ方（' + c.ops.join('・') + '）が条件にあります。');
     var span = '', from = c.from || '', to = c.to || '';
     if (!/^\d{6}$/.test(from) || !/^\d{6}$/.test(to)) why.push('抽出条件に年月が見つかりません。');
-    else if (from === to) span = 'month';
     else {
-      var firstTo = hit && hit.firstTo ? hit.firstTo : targets.first.to;
-      if (from.slice(4) === '04' && to.slice(4) === firstTo && to.slice(0, 4) === from.slice(0, 4)) span = 'first';
-      else why.push(from + '〜' + to + ' は、1か月分でも、はじめに入れる累計（4月〜' + Number(firstTo) + '月）でもありません。');
+      var fy = fyOfYm(to), yr = yearOf(targets, fy), isExtra = !!hit && (targets.extra || []).indexOf(hit) >= 0;
+      if (isExtra && yr.extra.indexOf(hit) < 0) why.push(hit.area + 'の書き出しは、令和' + (fy - 2018) + '年度は要りません（' + (hit.closed || '足す店') + '）。');
+      else if (from === to) span = 'month';
+      else {
+        var firstTo = hit && hit.firstTo ? hit.firstTo : yr.firstTo;
+        if (yr.start && from.slice(4) === '04' && to.slice(4) === firstTo && to.slice(0, 4) === from.slice(0, 4)) span = 'first';
+        else if (!yr.start) why.push(from + '〜' + to + ' は1か月分ではありません（令和' + (fy - 2018) + '年度は、4月から1か月ずつ入れます）。');
+        else why.push(from + '〜' + to + ' は、1か月分でも、はじめに入れる累計（4月〜' + Number(firstTo) + '月）でもありません。');
+      }
     }
     var slot = { gen: gen, kind: kind, area: hit ? hit.area : '', from: from, to: to, span: span };
     slot.key = [gen, kind, slot.area, from, to].join('|');
     return { ok: !why.length, slot: slot, why: why };
   }
 
-  var api = { identify: identify, genOf: genOf, kindOf: kindOf, condText: condText, whereText: whereText, whereOf: whereOf, areaSpec: areaSpec, KIND_LABEL: KIND_LABEL, GEN_LABEL: GEN_LABEL };
+  var api = { yearOf: yearOf, fyOfYm: fyOfYm, identify: identify, genOf: genOf, kindOf: kindOf, condText: condText, whereText: whereText, whereOf: whereOf, areaSpec: areaSpec, KIND_LABEL: KIND_LABEL, GEN_LABEL: GEN_LABEL };
   if (isNode) module.exports = api; else root.YakuinSlots = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -78,6 +78,52 @@
     this.xfs.push(want); this.added = true;
     return this.xfs.length - 1;
   };
+  /** 字（font）・塗り（fill）の一覧（styles.xml の中のまま） */
+  Styles.prototype.partsOf = function (tag) {
+    var m = new RegExp('<' + tag + 's\\b[^>]*>([\\s\\S]*?)</' + tag + 's>').exec(this.xml), out = [];
+    if (!m) return out;
+    var re = new RegExp('<' + tag + '\\b[^>]*?/>|<' + tag + '\\b[^>]*>[\\s\\S]*?</' + tag + '>', 'g'), x;
+    while ((x = re.exec(m[1]))) out.push(x[0]);
+    return out;
+  };
+  /** 字・塗りを1つ足す（同じ物があれば使い回す）→ 番号。styles.xml をその場で書き直す（画面の view.js も同じ一覧を読む） */
+  Styles.prototype.addPart = function (tag, xml) {
+    var list = this.partsOf(tag), i = list.indexOf(xml);
+    if (i >= 0) return i;
+    var re = new RegExp('(<' + tag + 's\\b[^>]*>)([\\s\\S]*?)(</' + tag + 's>)');
+    if (!re.test(this.xml)) throw fail('Excel の書式の表（' + tag + 's）が読めません。');
+    var n = list.length + 1;
+    this.xml = this.xml.replace(re, function (all, open, body, close) { return (/\bcount="\d+"/.test(open) ? open.replace(/\bcount="\d+"/, 'count="' + n + '"') : open.replace(/>$/, ' count="' + n + '">')) + body + xml + close; });
+    this.added = true;
+    return n - 1;
+  };
+  /** 書式の番号 s と同じ罫線・表示形式で、地の色（fill）・字の色（color）・横の寄せ（h）だけを替えた書式の番号。色は 'RRGGBB' */
+  Styles.prototype.withLook = function (s, look) {
+    s = Number(s) || 0;
+    var want = this.xfs[s] || this.xfs[0];
+    function setAttr(x, k, v) { var re = new RegExp('\\s' + k + '="[^"]*"'); return re.test(x) ? x.replace(re, ' ' + k + '="' + v + '"') : x.replace(/^<xf\b/, '<xf ' + k + '="' + v + '"'); }
+    if (look.fill) {
+      var fid = this.addPart('fill', '<fill><patternFill patternType="solid"><fgColor rgb="FF' + look.fill + '"/><bgColor indexed="64"/></patternFill></fill>');
+      want = setAttr(setAttr(want, 'fillId', fid), 'applyFill', '1');
+    }
+    if (look.color) {
+      var fonts = this.partsOf('font'), f = fonts[Number((/\sfontId="(\d+)"/.exec(want) || [])[1] || 0)] || fonts[0] || '<font/>', col = '<color rgb="FF' + look.color + '"/>';
+      if (/^<font\b[^>]*\/>$/.test(f)) f = f.replace(/\/>$/, '>' + col + '</font>');
+      else if (/<color\b[^>]*\/>|<color\b[^>]*>[\s\S]*?<\/color>/.test(f)) f = f.replace(/<color\b[^>]*\/>|<color\b[^>]*>[\s\S]*?<\/color>/, col);
+      else if (/<name\b/.test(f)) f = f.replace(/<name\b/, col + '<name');   // 字の中の並び: … sz・color・name …
+      else f = f.replace(/<\/font>$/, col + '</font>');
+      want = setAttr(setAttr(want, 'fontId', this.addPart('font', f)), 'applyFont', '1');
+    }
+    if (look.h) {
+      if (/<alignment\b[^>]*\/>/.test(want)) want = want.replace(/<alignment\b([^>]*)\/>/, function (a, at) { at = at.replace(/\s(horizontal|wrapText|shrinkToFit)="[^"]*"/g, ''); return '<alignment horizontal="' + look.h + '"' + at + '/>'; });
+      else if (/\/>$/.test(want)) want = want.replace(/\/>$/, '><alignment horizontal="' + look.h + '"/></xf>');
+      else want = want.replace(/^(<xf\b[^>]*>)/, '$1<alignment horizontal="' + look.h + '"/>');   // xf の中の並び: alignment・protection
+      want = setAttr(want, 'applyAlignment', '1');
+    }
+    for (var i = 0; i < this.xfs.length; i++) if (this.xfs[i] === want) return i;
+    this.xfs.push(want); this.added = true;
+    return this.xfs.length - 1;
+  };
   Styles.prototype.toXml = function () {
     if (!this.added) return this.xml;
     var self = this;

@@ -59,9 +59,11 @@
     var s = id.slot, a = S.areaSpec(targets, s.area), extra = (targets.extra || []).indexOf(a) >= 0;
     res.label = slotLabel(s);
     put('見分け', true, res.label);
-    // 使う所: 4月〜はじめの累計は1本・そのあとは1か月ずつ。閉じた店は閉じた月まで
-    var firstTo = s.from.slice(0, 4) + (a.firstTo || targets.first.to);
-    if (s.span === 'month' && (extra ? s.to < firstTo : s.to <= firstTo)) put('使う所', false, '4〜' + Number(firstTo.slice(4)) + '月は、はじめの累計（4月〜' + Number(firstTo.slice(4)) + '月）の1本で入れます。1か月ずつの書き出しは使いません。');
+    // 使う所: 4月〜はじめの累計は1本・そのあとは1か月ずつ。閉じた店は閉じた月まで。
+    //   年度は4月の年（1〜3月は前の年の年度）。はじめの累計は、はじめの年度だけ（次の年度は4月から1か月ずつ・0.4.7）
+    var fy = S.fyOfYm(s.to), yr = S.yearOf(targets, fy);
+    var firstTo = String(fy) + (a.firstTo || yr.firstTo);
+    if (s.span === 'month' && yr.start && (extra ? s.to < firstTo : s.to <= firstTo)) put('使う所', false, '4〜' + Number(firstTo.slice(4)) + '月は、はじめの累計（4月〜' + Number(firstTo.slice(4)) + '月）の1本で入れます。1か月ずつの書き出しは使いません。');
     else if (s.span === 'month' && extra && s.to > firstTo) put('使う所', false, s.area + 'は' + (a.closed || '閉店') + 'のため、' + mLabel(s.to) + 'の書き出しは要りません。');
     else {
       var now = (s.gen === 'new' && (s.kind === 'bumon' || (s.kind === 'souzai' && a.souzaiStores))) || extra;

@@ -7,7 +7,8 @@
 <meta name="referrer" content="no-referrer">
 <title>役員資料（販売実績表）</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="styles.css?v=0.4.6">
+<link rel="stylesheet" href="mitsubachi.css?v=0.4.7">
+<link rel="stylesheet" href="styles.css?v=0.4.7">
 </head>
 <body>
 <header class="top" role="banner">
@@ -33,7 +34,7 @@
     <li><a href="#make" data-sec="make"><span>作る</span><span class="cnt" id="cnt-make">0/4</span></a>
       <ol class="sub">
         <li><a href="#colIn" data-sec="colIn"><span>1 書き出しを入れる</span></a></li>
-        <li><a href="#colOut" data-sec="colOut"><span>2 できあがりを保存する</span></a></li>
+        <li><a href="#colOut" data-sec="colOut"><span>2 確かめて保存する</span></a></li>
       </ol>
     </li>
     <li class="po-only" hidden><a href="#admin" data-sec="admin"><span>管理</span><span class="cnt">PO</span></a>
@@ -53,41 +54,46 @@
   <div class="verbar" id="verBar" role="status" hidden></div>
   <section class="screen" id="make" aria-label="作る">
     <div class="col" id="colIn" aria-labelledby="h-in">
-      <h2 class="stp" id="h-in"><span class="no">1</span><span class="tx">書き出しを入れる</span><span class="nx">次はここ</span></h2>
-      <p class="lead1">GS 06-2 の書き出しをここへ（何本でも・名前は何でも）</p>
-      <div class="drop" id="drop" tabindex="0" role="button" aria-label="書き出しを選ぶ（ここへドラッグでも入れられます）">
-        <span class="big">ここへドラッグ</span>
-        <button type="button" class="btn main" id="pick">ファイルを選ぶ</button>
-        <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
-        <div class="dev" id="devBox" hidden>
-          <button type="button" class="btn sm" id="devFirst">確かめ用: 作り物の 4〜8月</button>
-          <button type="button" class="btn sm" id="devMonths">確かめ用: 作り物の 9・10月</button>
-          <button type="button" class="btn sm" id="devStop">確かめ用: 止まる場面</button>
+      <h2 class="stp" id="h-in"><span class="no">1</span><span class="tx">書き出しを入れる</span><span class="lead1">GS 06-2 の書き出し（何本でも・名前は何でも）</span></h2>
+      <div class="inrow">
+        <div class="drop" id="drop" tabindex="0" role="button" aria-label="書き出しを選ぶ（ここへドラッグでも入れられます）">
+          <span class="hlm" id="dropMark" hidden>書き出しを入れてください</span>
+          <span class="big">ここへドラッグ</span>
+          <button type="button" class="btn main" id="pick">ファイルを選ぶ</button>
+          <input type="file" id="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple hidden>
+          <div class="dev" id="devBox" hidden>
+            <button type="button" class="btn sm" id="devFirst">確かめ用: 作り物の 4〜8月</button>
+            <button type="button" class="btn sm" id="devMonths">確かめ用: 作り物の 9・10月</button>
+            <button type="button" class="btn sm" id="devStop">確かめ用: 止まる場面</button>
+            <button type="button" class="btn sm" id="devFy">確かめ用: 作り物の 11〜5月（年度をまたぐ）</button>
+          </div>
         </div>
-      </div>
-      <div class="inres" id="inRes" hidden>
-        <p class="sumline" id="intakeMsg" aria-live="polite"></p>
-      </div>
-      <div class="needbox" id="needBox" aria-live="polite"></div>
-      <div class="inres more" id="inMore" hidden>
-        <ul class="exc" id="inExc"></ul>
-        <details class="allf" id="allFiles">
-          <summary id="allSum">全部を見る</summary>
-          <div class="tools"><button type="button" class="btn sm" id="clear" disabled>この一覧を空にする</button></div>
-          <div class="tbl"><table class="t" id="tFiles"><thead><tr><th>ファイル</th><th>見分けた置き場</th><th>結果</th><th class="wrap">中身（違う所・変わった所）</th></tr></thead><tbody></tbody></table></div>
-        </details>
+        <div class="instat">
+          <div class="inwait" id="inWait"></div>
+          <div class="inres" id="inRes" hidden>
+            <p class="sumline" id="intakeMsg" aria-live="polite"></p>
+          </div>
+          <div class="needbox" id="needBox" aria-live="polite"></div>
+          <div class="inres more" id="inMore" hidden>
+            <ul class="exc" id="inExc"></ul>
+            <details class="allf" id="allFiles">
+              <summary id="allSum">全部を見る</summary>
+              <div class="tools"><button type="button" class="btn sm" id="clear" disabled>この一覧を空にする</button></div>
+              <div class="tbl"><table class="t" id="tFiles"><thead><tr><th>ファイル</th><th>見分けた置き場</th><th>結果</th><th class="wrap">中身（違う所・変わった所）</th></tr></thead><tbody></tbody></table></div>
+            </details>
+          </div>
+        </div>
       </div>
     </div>
     <div class="col" id="colOut" aria-labelledby="h-out">
-      <h2 class="stp" id="h-out"><span class="no">2</span><span class="tx">できあがりを保存する</span><span class="wt">— そろったらここに出ます</span><span class="nx">次はここ</span></h2>
+      <h2 class="stp" id="h-out"><span class="no">2</span><span class="tx">できあがりを確かめて保存する</span><span class="wt">— そろったらここに出ます</span></h2>
       <div class="pickbox" id="pickBox" hidden>
         <h3 class="pkh" id="pickHead"></h3>
         <div id="pickBody"></div>
       </div>
-      <div class="savegrid" id="saveGrid" role="group" aria-label="保存する本"></div>
-      <div class="tools">
-        <button type="button" class="btn main" id="saveAll" disabled>4つとも保存</button>
-        <span class="msg" id="outMsg" aria-live="polite"></span>
+      <div class="outtop" id="outTop">
+        <div class="savegrid" id="saveGrid" role="group" aria-label="保存する本"></div>
+        <div class="saveall"><button type="button" class="btn main" id="saveAll" disabled>4つとも保存</button><span class="msg" id="outMsg" aria-live="polite"></span></div>
       </div>
       <div id="outNotes"></div>
       <p class="xlcap" id="xlCap" hidden></p>
@@ -109,25 +115,33 @@
 
     <section class="screen" id="templates" aria-labelledby="h-templates" hidden>
       <h2 id="h-templates">ひな形</h2>
-      <p class="lead">見本を入れると、見本の数で作り直して全部のセルが同じときだけ入れ替えます（前のひな形は残ります）。</p>
-      <div class="tools"><button type="button" class="btn" id="pickSample">見本を入れて確かめる</button><input type="file" id="sampleFile" accept=".xlsx" hidden><span class="msg" id="tplMsg" aria-live="polite"></span></div>
-      <div id="tplCheck"></div>
+      <p class="lead">いま使っているひな形です。変えたいときは、先に開発の担当へ相談してください（様式の変わり方によっては入れ替えでは直らず、作り方から直します）。</p>
       <div class="tbl"><table class="t" id="tTpl"><thead><tr><th>作る物</th><th>見本</th><th>見本の月</th><th>値のセル</th><th>入れた人・日時</th></tr></thead><tbody></tbody></table></div>
+      <details class="tplchg" id="tplChange">
+        <summary>ひな形を変える（相談のあと）</summary>
+        <p class="lead">見本（手作りの★の Excel）を入れると、見本の数で作り直して、全部のセルが同じときだけ入れ替えます（前のひな形は残ります）。</p>
+        <div class="tools"><button type="button" class="btn" id="pickSample">見本を入れる</button><input type="file" id="sampleFile" accept=".xlsx" hidden><span class="msg" id="tplMsg" aria-live="polite"></span></div>
+        <div id="tplCheck"></div>
+      </details>
     </section>
 
     <section class="screen" id="log" aria-labelledby="h-log" hidden>
-      <h2 id="h-log">記録</h2>
+      <h2 id="h-log"><button type="button" class="fold" data-fold="log" aria-expanded="false" aria-controls="logBody"><span class="ft">記録</span><span class="fh2">押すと開きます</span></button></h2>
+      <div class="foldbody" id="logBody" hidden>
       <div class="tools"><button type="button" class="btn sm" id="loadLog">読み直す</button><span class="msg" id="logMsg" aria-live="polite"></span></div>
       <div class="tbl"><table class="t" id="tLog"><thead><tr><th>時刻</th><th>メール</th><th>操作</th><th>期間</th><th>作る物</th><th>エリア</th><th class="wrap">中身</th><th>行・セル</th><th>確かめ</th></tr></thead><tbody></tbody></table></div>
+      </div>
     </section>
 
     <section class="screen" id="undo" aria-labelledby="h-undo" hidden>
-      <h2 id="h-undo">入れた書き出しを戻す</h2>
-      <p class="lead">選んだ書き出しを、入れなかったことにします（前の版があれば前の版に・無ければ空に）。</p>
+      <h2 id="h-undo"><button type="button" class="fold" data-fold="undo" aria-expanded="false" aria-controls="undoBody"><span class="ft">入れた書き出しを戻す</span><span class="fh2">押すと開きます</span></button></h2>
+      <div class="foldbody" id="undoBody" hidden>
+      <p class="lead">選んだ書き出しを、入れなかったことにします（空になります。前に入れた版にも戻しません）。</p>
       <div class="chips" id="undoPicks" role="group" aria-label="まとめて選ぶ"></div>
       <div class="tools"><button type="button" class="btn del" id="undoGo" disabled>選んだ 0 本を、入れなかったことにする</button><span class="msg" id="undoMsg" aria-live="polite"></span></div>
       <ul class="undores" id="undoRes" hidden></ul>
       <div class="tbl"><table class="t" id="tUndo"><thead><tr><th>置き場（選ぶ）</th><th>出力日時（いま）</th><th>戻すと</th><th>入れた人</th><th>入れた日時</th></tr></thead><tbody></tbody></table></div>
+      </div>
     </section>
   </div>
   <p class="ai-note">生成物の作成にAIを利用しています。</p>
@@ -154,26 +168,28 @@
     <div class="pkin" id="pickDlgBody" tabindex="0"></div>
   </div>
 </div>
-<div class="busy" id="busy" hidden><span class="spin"></span><span id="busyText">読み込み中…</span></div>
+<div class="veil" id="busy" hidden></div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="config.js?v=0.4.6"></script>
-<script src="engine/zip.js?v=0.4.6"></script>
-<script src="engine/xlsx.js?v=0.4.6"></script>
-<script src="engine/formula.js?v=0.4.6"></script>
-<script src="engine/kinds.js?v=0.4.6"></script>
-<script src="engine/reports.js?v=0.4.6"></script>
-<script src="engine/addup.js?v=0.4.6"></script>
-<script src="engine/slots.js?v=0.4.6"></script>
-<script src="engine/gate.js?v=0.4.6"></script>
-<script src="engine/build.js?v=0.4.6"></script>
-<script src="engine/layout.js?v=0.4.6"></script>
-<script src="engine/books.js?v=0.4.6"></script>
-<script src="engine/view.js?v=0.4.6"></script>
-<script src="engine/stars.js?v=0.4.6"></script>
-<script src="engine/template.js?v=0.4.6"></script>
-<script src="engine/compare.js?v=0.4.6"></script>
-<script src="login.js?v=0.4.6"></script>
-<script src="app.js?v=0.4.6"></script>
+<script src="config.js?v=0.4.7"></script>
+<script src="engine/zip.js?v=0.4.7"></script>
+<script src="engine/xlsx.js?v=0.4.7"></script>
+<script src="engine/formula.js?v=0.4.7"></script>
+<script src="engine/kinds.js?v=0.4.7"></script>
+<script src="engine/reports.js?v=0.4.7"></script>
+<script src="engine/addup.js?v=0.4.7"></script>
+<script src="engine/slots.js?v=0.4.7"></script>
+<script src="engine/gate.js?v=0.4.7"></script>
+<script src="engine/build.js?v=0.4.7"></script>
+<script src="engine/layout.js?v=0.4.7"></script>
+<script src="engine/books.js?v=0.4.7"></script>
+<script src="engine/view.js?v=0.4.7"></script>
+<script src="engine/stars.js?v=0.4.7"></script>
+<script src="engine/template.js?v=0.4.7"></script>
+<script src="engine/compare.js?v=0.4.7"></script>
+<script src="login.js?v=0.4.7"></script>
+<script src="mitsubachi.js?v=0.4.7"></script>
+<script src="app.js?v=0.4.7"></script>
+<script src="bee-demo.js?v=0.4.7"></script>
 </body>
 </html>

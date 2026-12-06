@@ -203,6 +203,34 @@
     return done;
   }
 
+  // 数を入れられない行の見た目（0.4.7: ②旧分類の9月からの動いた行）: 行は薄い灰色・注記の字は控えめな茶色（地との差 5:1 ほど）
+  var NOTE_FILL = 'F2F2F2', NOTE_INK = '9C5700';
+  /** 数を入れられない行（値の表の行の note）: 分類３名の列から右を薄い色にし、売上）金額のセルに注記の字。その行の式は外す（差の 0 を出さない・字が右の空いたセルへはみ出せる）→ 行の数。
+   *  外す式が共有の式（t="shared"）の仲間なら、仲間を全部ふつうの式に直してから外す（もとの式を外すと、仲間の式が読めなくなる＝recalc の 0 で割る式と同じ）。
+   *  ほかの行の式がこの行を指すのは部門の計の SUM の範囲だけ（字は SUM で数えない・Excel も同じ） */
+  function writeNotes(book, tpl, table) {
+    var note = {}; table.rows.forEach(function (x) { if (x.note) note[x.key] = String(x.note); });
+    var rows = tpl.rows.filter(function (r) { return r.role !== 'subtotal' && note[r.key]; });
+    if (!rows.length) return 0;
+    var first = Math.min.apply(null, tpl.valueCols.map(function (vc) { return vc.c; })), label = first - 1, at = {};
+    rows.forEach(function (r) { at[r.r] = r; });
+    var fmap = sharedFormulaMap(book), sis = {};
+    var siOf = function (cl) { var m = cl.f !== null && cl.fAttrs && /t="shared"/.test(cl.fAttrs) ? /si="(\d+)"/.exec(cl.fAttrs) : null; return m ? m[1] : null; };
+    book.sheet.rows.forEach(function (row) { if (at[row.r]) row.cells.forEach(function (cl) { var si = cl.c >= label ? siOf(cl) : null; if (si) sis[si] = true; }); });
+    if (Object.keys(sis).length) book.sheet.rows.forEach(function (row) { row.cells.forEach(function (cl) { var si = siOf(cl); if (si && sis[si]) { cl.f = fmap.get(row.r * 1000 + cl.c); cl.fAttrs = ''; cl.dirty = true; row.dirty = true; } }); });
+    rows.forEach(function (r) {
+      var row = book.sheet.byRow.get(r.r); if (!row) return;
+      row.cells.slice().forEach(function (cl) {
+        if (cl.c < label) return;
+        var ref = cellRef(r.r, cl.c), s = cl.s;
+        if (cl.c === label) book.sheet.set(ref, { s: book.styles.withLook(s, { fill: NOTE_FILL }) });   // 分類３名の名前は残す
+        else if (cl.c === first) book.sheet.set(ref, { kind: 'str', sstIndex: X.addSst(book, note[r.key]), s: book.styles.withLook(s, { fill: NOTE_FILL, color: NOTE_INK, h: 'left' }) });
+        else book.sheet.set(ref, { kind: 'blank', s: book.styles.withLook(s, { fill: NOTE_FILL }) });
+      });
+    });
+    return rows.length;
+  }
+
   /** 値のセルに書く（率の列は、値の決まりで決めた表示形式を使う） */
   function writeValue(book, vc, value, fmt) {
     var cur = book.sheet.cell(cellRef(vc.r, vc.c));
@@ -235,12 +263,12 @@
     var r = fillSheet(book, table, opts);
     var wbXml = renameSheet(book, K.sheetName(table.area));
     // 式を外したときは、計算の順の表（calcChain）も外す（外した式の場所が残ると、Excel が「問題が見つかりました」と直しに入る＝本物の Excel で確かめた）
-    var bytes = await X.saveBook(book, { workbookXml: wbXml || undefined, dropCalcChain: r.blanked > 0, compress: opts.compress !== false, when: opts.when });
+    var bytes = await X.saveBook(book, { workbookXml: wbXml || undefined, dropCalcChain: r.blanked > 0 || r.noted > 0, compress: opts.compress !== false, when: opts.when });
     return { bytes: bytes, fileName: K.PRODUCTS[table.product].file(table.period, table.area), title: r.title, product: table.product, area: table.area, month: table.period.key, checks: r.checks, warnings: r.warnings, valueCells: r.valueCells };
   }
 
   /**
-   * 1枚のシート（book か、books.js の view）に値の表を入れる（保存はしない）→ { title, checks, warnings, valueCells, blanked }
+   * 1枚のシート（book か、books.js の view）に値の表を入れる（保存はしない）→ { title, checks, warnings, valueCells, blanked, noted }
    *   行の対応は名前で引く。ひな形の行と値の表の行が合わなければ止める。表題を入れ、式の答えを計算する
    */
   function fillSheet(book, table, opts) {
@@ -258,16 +286,18 @@
     var n = 0;
     tpl.valueCells.forEach(function (vc) { var x = byKey[vc.rowKey]; writeValue(book, vc, x.values[vc.field] === undefined ? null : x.values[vc.field], x.fmts ? x.fmts[vc.field] : null); n++; });
     var subs = writeSubtotals(book, tpl, table.subtotals);
+    var noted = writeNotes(book, tpl, table);
     fixKomeJogai(book, tpl); // 前の作り方のひな形でも、米除くは決まりの式で出す（同じ式なら何もしない）
     checks.push({ name: '値の数', ok: n === tpl.valueCells.length, text: '値のセル ' + n + ' / ' + tpl.valueCells.length + '（ひな形の全部に、値か空を入れた）' });
     if (subs.length) checks.push({ name: '部門の計', ok: true, text: subs.join('・') + 'の計は、足した値で入れた（空にした行の分を含む）' });
+    if (noted) checks.push({ name: '注記の行', ok: true, text: noted + ' 行は数を入れられないので、薄い色と注記（式は外した）' });
     var title = opts.title || prod.title(table.period, table.area);
     setTitle(book, tpl, title);
     var rc = recalc(book, { blankDivZero: opts.blankDivZero !== false });
     checks.push({ name: '式', ok: !rc.skipped.length, text: '式 ' + rc.computed + ' の答えを入れた' + (rc.skipped.length ? '（計算できない式 ' + rc.skipped.length + ': ' + rc.skipped.slice(0, 5).join('・') + '）' : '') });
     if (rc.blanked.length) warnings.push('0 で割る率の式 ' + rc.blanked.length + ' つは、この月は空にしました（見本でも、売上や予算が空の行には率の式がありません）: ' + rc.blanked.slice(0, 10).join('・') + (rc.blanked.length > 10 ? ' ほか' : ''));
     if (rc.errors.length) warnings.push('0 で割る式があります（Excel では #DIV/0! と出ます）: ' + rc.errors.slice(0, 8).join('・'));
-    return { title: title, checks: checks, warnings: warnings, valueCells: n, blanked: rc.blanked.length, tpl: tpl };
+    return { title: title, checks: checks, warnings: warnings, valueCells: n, blanked: rc.blanked.length, noted: noted, tpl: tpl };
   }
 
   /**
