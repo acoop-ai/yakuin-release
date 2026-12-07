@@ -173,9 +173,14 @@
     var hasCond = secs.some(function (s) { return s.cond; });
     var pick, minus = false;
     if (hasCond) {
-      pick = null;
-      for (var i = 0; i < secs.length && i < 2; i++) if (secs[i].cond && test(secs[i].cond, v)) { pick = secs[i]; break; }
-      if (!pick) { pick = secs[secs[0].cond && secs[1] && !secs[1].cond ? 1 : (secs[2] ? 2 : secs.length - 1)]; minus = v < 0; }
+      // 条件つきの段（本物の Excel で確かめた・2026-12-07）: 1つめ・2つめの条件の順に当てる。3つの段で2つめに条件が無いときは「<0」とみなす。
+      // マイナスの字は、条件が「負の数だけ」を表す段（<0・<-1・<=-10 など）では出さず、ほかの段では出す。当たらなければ最後の段（3つなら3つめ）でマイナスを出す
+      var c1 = secs[1] ? (secs[1].cond || (secs.length >= 3 ? { op: '<', n: 0 } : null)) : null;
+      var negOnly = function (c) { return (c.op === '<' && c.n <= 0) || (c.op === '<=' && c.n < 0); };
+      if (secs[0].cond && test(secs[0].cond, v)) { pick = secs[0]; minus = v < 0 && !negOnly(secs[0].cond); }
+      else if (c1 && test(c1, v)) { pick = secs[1]; minus = v < 0 && !negOnly(c1); }
+      else { pick = secs[secs.length >= 3 ? 2 : secs.length - 1]; minus = v < 0; }
+      if (v === 0 && secs.length === 2) return { text: renderNum(pick.body, 0, false), color: null }; // 2つの段の条件つきの形では、0 に色が付かない（Excel のまま）
     } else if (secs.length === 1 || v > 0 || (v === 0 && secs.length < 3)) { pick = secs[0]; minus = v < 0; }
     else if (v < 0) pick = secs[1];
     else pick = secs[2];

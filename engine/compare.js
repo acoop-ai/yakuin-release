@@ -37,9 +37,10 @@
     return { cols: cols, merges: merges, page: page, margins: margins, rows: rows, name: book.sheetName };
   }
 
-  /** a・b（bytes）→ { cells, valueDiffs, styleDiffs, sheetDiffs, diffs: [ { kind, cell, a, b } … ], fixedDiffs, fixedBy: { '１点前年': 数, '米除く': 数 }, fixed: [...] }
-   *  opts.fixes: 見本（a）から直した所（決めた答え 2026-12-02・build.fixedPlaces）の違いは、合わない所に数えず fixedDiffs に別に数える。
-   *    １点前年と単価差の列は「値・式の答え」の違いだけ（式の字・書式の違いは合わない所のまま）／米除くの行は全部 */
+  /** a・b（bytes）→ { cells, valueDiffs, styleDiffs, sheetDiffs, diffs: [ { kind, cell, a, b } … ], fixedDiffs, fixedBy: { '１点前年': 数, '米除く': 数, '比の色': 数 }, fixed: [...] }
+   *  opts.fixes: 見本（a）から直した所（build.fixedPlaces）の違いは、合わない所に数えず fixedDiffs に別に数える。
+   *    １点前年と単価差の列は「値・式の答え」の違いだけ（式の字・書式の違いは合わない所のまま）／米除くの行は全部（決めた答え 2026-12-02）
+   *    ／比の列は、表示形式だけが違い作った側が色の決まり（0.4.9）の書式だけ */
   async function compareBooks(aBytes, bBytes, opts) {
     opts = opts || {};
     var A = await X.openBook(aBytes), Bk = await X.openBook(bBytes);
@@ -49,9 +50,13 @@
     var placeOf = opts.fixes ? B.fixedPlaces(A) : function () { return ''; };
     var diffs = []; var cells = 0; var nv = 0, ns = 0, nsh = 0;
     var fixed = [], fixedBy = {};
+    // 比の色（0.4.9）: 表示形式だけが違い、作った側が色の決まり（build.FMT_GAIN／FMT_COST）のときだけ直した所に数える
+    function ratioLookOnly(a, b) { var i = a.indexOf('|'), j = b.indexOf('|'); return a.slice(i) === b.slice(j) && (b.slice(0, j) === B.FMT_GAIN || b.slice(0, j) === B.FMT_COST); }
     function put(kind, r, c, ref, a, b) {
       var pl = placeOf(r, c);
-      if (pl && (pl === '米除く' || kind === '値' || kind === '式の答え')) { fixedBy[pl] = (fixedBy[pl] || 0) + 1; fixed.push({ kind: kind, cell: ref, place: pl, a: a, b: b }); return; }
+      if (pl === '比の色' && !(kind === '書式' && ratioLookOnly(a, b))) pl = '';
+      if (pl && (pl === '米除く' || pl === '比の色' || kind === '値' || kind === '式の答え')) { fixedBy[pl] = (fixedBy[pl] || 0) + 1; fixed.push({ kind: kind, cell: ref, place: pl, a: String(a).slice(0, 120), b: String(b).slice(0, 120) }); return; }
+      if (kind === '書式') { a = String(a).slice(0, 120); b = String(b).slice(0, 120); }
       if (kind === '書式') ns++; else nv++;
       diffs.push({ kind: kind, cell: ref, a: a, b: b });
     }
@@ -65,7 +70,7 @@
       if (!sameVal(vA, vB)) put(fA || fB ? '式の答え' : '値', r, c, ref, vA, vB);
       var ca = ga.raw(r, c), cb = gb.raw(r, c);
       var stA = ca ? sa(ca.s) : sa(0), stB = cb ? sb(cb.s) : sb(0);
-      if (stA !== stB) put('書式', r, c, ref, stA.slice(0, 120), stB.slice(0, 120));
+      if (stA !== stB) put('書式', r, c, ref, stA, stB);
     }
     var ba = sheetBits(A), bb = sheetBits(Bk);
     Object.keys(ba).forEach(function (key) { if (ba[key] !== bb[key]) { nsh++; diffs.push({ kind: 'シートの設定', cell: key, a: String(ba[key]).slice(0, 160), b: String(bb[key]).slice(0, 160) }); } });

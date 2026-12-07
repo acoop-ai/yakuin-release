@@ -11,6 +11,7 @@
 //     新旧で中身が動いた行（MOVED の8行）は、9月から空にして、部門の計に入れる（部門の計の行は、式でなく足した値）。空にした行は薄い色と注記（0.4.7・build.writeNotes）
 //   - 惣菜: ①と同じ3行。4〜8月は旧GS（惣菜の行のまま）、9月からは新GS（惣菜＝温惣菜＋冷惣菜）
 //   - 置き換えの表に無い新の行に数が入ったら、作らずに止める（入れる先を決めてから作る）
+//   0.4.9: ①の部門別の、はじめの年度の4〜8月（新GS で取り直した月）で GS が旧の行の数を按分した行には、名前に「(推定)」と、表の上に注記1行（estimatedKeys）
 //   年度（0.4.7・slots.yearOf）: 上の「4〜8月の累計」「足す店」は、はじめの年度（令和8年度）だけ。次の年度からは、4月から新GS の1か月ずつを足す
 //     （①は新GS のまま・②は4月から新GS を旧の行へ置き換え、動いた行は4月から空・足す店は無し）
 (function (root) {
@@ -111,7 +112,9 @@
     function put(t, total, map, keep) { if (!t) return; t.total = total; if (map) t.map = map; if (keep) t.keepMapped = true; out.tables.push(t); }
     var firstLabel = sp.from === sp.firstTo ? monthLabel(sp.from) : monthLabel(sp.from) + '〜' + monthLabel(sp.firstTo);
     function areaTables(ar, kind, total, map) {
-      put(need('new', kind, ar, sp.from, sp.firstTo, firstLabel), total, map);
+      var ft = need('new', kind, ar, sp.from, sp.firstTo, firstLabel);
+      if (ft && sp.start) ft.estFirst = true; // はじめの年度の4〜8月＝新分類へ切り替える前の月を新GS で取り直した物（estimatedKeys）
+      put(ft, total, map);
       sp.months.forEach(function (m) { put(need('new', kind, ar, m, m, monthLabel(m)), total, map); });
     }
     // ②旧分類: 4〜8月は旧GS（旧の行のまま）・9月からは新GS を旧の行へ（部門別は ＳＭ外 の2行も）。次の年度からは旧GS が無いので、4月から新GS を旧の行へ
@@ -172,8 +175,36 @@
   function extraKey(e) { return KEY(e.area, extraItem(e)); }
   function extraItem(e) { return '旧分類' + (e.closed ? '・' + e.closed : ''); }
 
-  /** 部門別のシートの行の組み（そのエリアに数がある行・書き出しの並び）→ layout の spec */
-  function bumonLayoutSpec(targets, tables, area, period) {
+  // 0.4.9: 按分の行の見分け方（principles_gs_export_addup）: 同じ部門の行どうしで、粗利率が 0.5 ポイント以内・1点単価が 3% 以内（売上 100万円以上の行）。
+  //   按分は金額と粗利を同じ割合で分けるので粗利率がそろう（点数は店ごとの丸めで少しずれる）。本物の令和8年度4〜8月: 5エリアで 46 行・ほかの部門の行は当たらない（2026-12-07）
+  var EST = { minSales: 1e6, unit: 0.03, margin: 0.5 };
+  /** 足す表（estFirst の表＝はじめの年度の4〜8月）から、按分した推定の行の鍵 → { 鍵: true } */
+  function estimatedKeys(tables) {
+    var out = {};
+    tables.forEach(function (t) {
+      if (!t.estFirst) return;
+      var by = {};
+      t.rows.forEach(function (x) {
+        if (x.key === 'total') return;
+        var sales = x.values['売上）金額'], pts = x.values['売上）点数'], gross = x.values['粗利）金額'];
+        if (!isNum(sales) || sales < EST.minSales || !isNum(pts) || pts <= 0 || !isNum(gross)) return;
+        (by[norm(x.group)] = by[norm(x.group)] || []).push({ key: x.key, unit: sales / pts, margin: gross / sales * 100 });
+      });
+      Object.keys(by).forEach(function (g) {
+        var c = by[g];
+        c.forEach(function (x) { if (c.some(function (y) { return y !== x && Math.abs(x.unit / y.unit - 1) <= EST.unit && Math.abs(x.margin - y.margin) <= EST.margin; })) out[x.key] = true; });
+      });
+    });
+    return out;
+  }
+  /** 表の上の注記（印のある行があるときだけ） */
+  function estimateNote(targets, period) {
+    var sp = spanOf(targets, period);
+    return '(推定)の行: ' + monthLabel(sp.from) + '〜' + monthLabel(sp.firstTo) + 'の数は GS が旧分類から按分した推定です。行の前年比・単価・粗利率は比べず、部門の計で比べてください。';
+  }
+
+  /** 部門別のシートの行の組み（そのエリアに数がある行・書き出しの並び）→ layout の spec（est: 按分した推定の行の鍵・note: 表の上の注記） */
+  function bumonLayoutSpec(targets, tables, area, period, est) {
     var groups = [], gi = {};
     tables.forEach(function (t) {
       if (t.keepMapped) return; // 足す店は別の1行
@@ -187,7 +218,13 @@
       });
     });
     var extra = (period ? S.yearOf(targets, period.fy).extra : (targets.extra || [])).filter(function (e) { return (e.sheets || []).indexOf(area) >= 0; }).map(function (e) { return { group: e.area, item: extraItem(e) }; });
-    return { groups: groups.map(function (g) { return { name: g.name, items: g.items }; }), extra: extra };
+    var spec = { groups: groups.map(function (g) { return { name: g.name, items: g.items }; }), extra: extra };
+    if (est && period) {
+      var marked = {};
+      groups.forEach(function (g) { g.items.forEach(function (i) { var k = KEY(g.name, i); if (est[k]) marked[k] = true; }); });
+      if (Object.keys(marked).length) { spec.est = marked; spec.note = estimateNote(targets, period); }
+    }
+    return spec;
   }
 
   /** 作る本のファイル名 */
@@ -261,16 +298,28 @@
       var yrN = S.yearOf(t, period.fy);
       out.notes.push((yrN.start ? (Number(yrN.firstTo) + 1) + '月からは、' : '') + '新GS の数を旧の行へ置き換えています。新旧で中身が動いた ' + MOVED.map(function (m) { return m.blank.join('・'); }).join('・') + ' の行は振り分けられないので空にし（薄い色と「' + MOVED_NOTE + '」）、' + MOVED.map(function (m) { return m.group + '計'; }).join('・') + 'に入れています。');
     }
+    // ①: 按分した推定の行（エリアごと）。ほかのエリアの和のエリア（souzaiFrom 'areas'）は、自分の分と、ほかのエリアの分を合わせる（按分の数を含むので）
+    var est = {};
+    if (gen === 'new') {
+      plan.bumon.forEach(function (x) { est[x.area] = estimatedKeys(x.tables); });
+      plan.bumon.forEach(function (x) {
+        if (S.areaSpec(t, x.area).souzaiFrom !== 'areas') return;
+        var u = Object.assign({}, est[x.area]);
+        plan.bumon.forEach(function (o) { if (o.area !== x.area) Object.keys(est[o.area]).forEach(function (k) { u[k] = true; }); });
+        est[x.area] = u;
+      });
+    }
     var sheetsB = plan.bumon.map(function (x) {
       if (gen === 'old') return { name: K.sheetName(x.area), table: function (keys) {
         var r = oldBumonTable(x, keys, period);
         out.notes = out.notes.concat(r.res.notes.map(function (n) { return x.area + '（部門別）: ' + n; })); out.wide = out.wide.concat(r.res.wide);
         return r.table;
       } };
-      return { name: K.sheetName(x.area), layout: bumonLayoutSpec(t, x.tables, x.area, period), table: function (keys) {
+      var spec = bumonLayoutSpec(t, x.tables, x.area, period, est[x.area]);
+      return { name: K.sheetName(x.area), layout: spec, table: function (keys) {
         var res = A.sumTables(x.tables, keys, { unitPrev: 'prevPoints' });
         out.notes = out.notes.concat(res.notes.map(function (n) { return x.area + '（部門別）: ' + n; })); out.wide = out.wide.concat(res.wide);
-        return { product: 'bumon_c', area: x.area, period: period, rows: res.rows };
+        return { product: 'bumon_c', area: x.area, period: period, rows: res.rows, lead: spec.note || null };
       } };
     });
     var sheetsS = plan.souzai.map(function (x) {
@@ -285,6 +334,6 @@
     return out;
   }
 
-  var api = { MOVED_NOTE: MOVED_NOTE, FIELDS: FIELDS, OLD_FROM_NEW: OLD_FROM_NEW, SMGAI_TO_OLD: SMGAI_TO_OLD, MOVED: MOVED, GEN_FILE: GEN_FILE, toSlot: toSlot, rowsOfSlot: rowsOfSlot, slotKey: slotKey, spanOf: spanOf, sourcesFor: sourcesFor, neededSlots: neededSlots, bumonLayoutSpec: bumonLayoutSpec, fileName: fileName, makeBooks: makeBooks, extraKey: extraKey };
+  var api = { MOVED_NOTE: MOVED_NOTE, FIELDS: FIELDS, OLD_FROM_NEW: OLD_FROM_NEW, SMGAI_TO_OLD: SMGAI_TO_OLD, MOVED: MOVED, GEN_FILE: GEN_FILE, toSlot: toSlot, rowsOfSlot: rowsOfSlot, slotKey: slotKey, spanOf: spanOf, sourcesFor: sourcesFor, neededSlots: neededSlots, bumonLayoutSpec: bumonLayoutSpec, estimatedKeys: estimatedKeys, EST: EST, fileName: fileName, makeBooks: makeBooks, extraKey: extraKey };
   if (isNode) module.exports = api; else root.YakuinStars = api;
 })(typeof window !== 'undefined' ? window : globalThis);

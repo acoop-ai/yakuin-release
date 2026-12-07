@@ -67,6 +67,12 @@
   /** 書式の番号 s と同じ見た目で、表示形式だけを code にした書式の番号 */
   Styles.prototype.withNumFmt = function (s, code) {
     s = Number(s) || 0;
+    // 同じ (s, code) は同じ答え（xfs は足すだけで書き換えない）＝覚えておく（0.4.9: 比の色で 1 冊 数千回呼ぶ）
+    var memo = this.nfMemo || (this.nfMemo = Object.create(null)), key = s + '|' + code;
+    if (memo[key] !== undefined) return memo[key];
+    return (memo[key] = this.withNumFmtScan(s, code));
+  };
+  Styles.prototype.withNumFmtScan = function (s, code) {
     if (this.codeOf(s) === code) return s;
     var id = this.idForCode(code);
     var base = this.xfs[s] || this.xfs[0];

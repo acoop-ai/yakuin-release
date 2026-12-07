@@ -2,11 +2,12 @@
 //   決まり（見本から読んだ・設計\決まりの表.md）:
 //   - 形（列の幅・字・罫線・塗り・結合・印刷・見出し・式）は、ひな形のまま。触るのは「値のセル」と表題だけ
 //   - 値のセル＝表の中の行（分類・総合計）× 書き出しの列に当たる列で、ひな形に式が無いセル
-//   - 率の列（〜比）の表示形式（赤字か）は、値の決まりで決める（addup.js の ratioFmt・GS の書き出しと同じ決まり）
+//   - 比の列の色は、中身の数で決める（0.4.9 の colorRatios・全部の行）: 達成＝黒・未達成＝赤／経費（分母が負）は 100% を超えたら赤／分母が空か 0 は GS の決まり（addup.ratioFmt）
 //   - 式（計画差・前年差・粗利益率・部門の計 など）はひな形のまま。式の答えも計算して入れる（開いた直後から正しい数が見える）
 //   - 表の下の「米除く」の行だけは、決まりの式に直す（fixKomeJogai・決めた答え 2026-12-02）:
-//     足せる列＝総合計 − 米／率＝分子 ÷ 分母 × 100（ほかの行と同じ％）・赤字は 100 以下で赤／１点単価＝金額 ÷ 点数・１点前年＝前年 ÷ 前年の点数
+//     足せる列＝総合計 − 米／率＝分子 ÷ 分母 × 100（ほかの行と同じ％・色は colorRatios）／１点単価＝金額 ÷ 点数・１点前年＝前年 ÷ 前年の点数
 //   - 行の対応は、名前で引く（分類２名＋分類３名）。ひな形と値の表で行が合わなければ止める
+//   - 0.4.9: 分類３名の後ろの「(推定)」（按分した推定の行の印・stars.estimatedKeys）は、行の鍵に入れない。表の上の注記1行は writeLead
 (function (root) {
   'use strict';
   var isNode = typeof module !== 'undefined' && module.exports;
@@ -18,6 +19,8 @@
   function fail(msg) { var e = new Error(msg); e.userMessage = msg; return e; }
   var norm = R.norm;
   function cellRef(r, c) { return X.colName(c) + r; }
+  var EST_MARK = '(推定)';
+  function stripEst(s) { return String(s).replace(/[（(]推定[)）]$/, ''); }
 
   /** ひな形（か前月の★）を読み解く（どの列がどの値か・どの行がどの分類か） */
   function analyzeTemplate(book) {
@@ -55,7 +58,7 @@
       if (norm(g.value(r2, labelCols.group)) === norm('総合計')) { row.role = 'total'; row.key = 'total'; row.label = '総合計'; totalRow = r2; rows.push(row); break; }
       if (item === null || item === '') continue;
       if (hasFormulaInValue) { row.role = 'subtotal'; row.label = String(item); row.group = lastGroup; } // 部門の計の行（どの部門の計か＝左の結合の名前）
-      else { row.role = 'detail'; row.key = norm(lastGroup) + '|' + norm(item); row.label = lastGroup + ' ' + String(item); }
+      else { row.role = 'detail'; row.key = norm(lastGroup) + '|' + norm(stripEst(item)); row.label = lastGroup + ' ' + String(item); }
       rows.push(row);
     }
     if (!totalRow) throw fail('表に「総合計」の行が見つかりません。');
@@ -74,7 +77,34 @@
   // ---- 米除く（表の下の行）を決まりの式に直す ----
   var KOME_SUM = ['売上）金額', '売上）予算', '売上）前年', '売上）点数', '前年同月売上数量', '粗利）金額', '粗利）予算', '粗利）前年'];
   var KOME_DIV = { '売上）予算比': ['売上）金額', '売上）予算', 100], '売上）前年比': ['売上）金額', '売上）前年', 100], '粗利）予算比': ['粗利）金額', '粗利）予算', 100], '粗利）前年比': ['粗利）金額', '粗利）前年', 100], '売上）１点単価': ['売上）金額', '売上）点数', 1], '売上）１点単価前年': ['売上）前年', '前年同月売上数量', 1] };
-  var KOME_RATIO_FMT = '[>100]##0.0"%";[Red]##0.0"%"'; // 100 以下で赤（値の行の決まり〈addup.ratioFmt〉と同じ見え方を、式の行で）
+  var KOME_RATIO_FMT = '[>100]##0.0"%";[Red]##0.0"%"'; // ひな形の既定（作るときは colorRatios が中身で決め直す）
+
+  // ---- 比の色（0.4.9・PO 2026-12-07「色はセル固定ではなく、中身の数値で変わるはず」）----
+  // 達成＝黒・未達成＝赤。経費（分母が負＝資材など）は逆で、100% を超えたら赤。分母が空か 0 の行は GS の決まり（addup.ratioFmt）のまま。
+  // 線は表示の 100.0% にそろえる（99.95 以上は 100.0% と出るので黒）。条件つきの表示形式なので、Excel で数を直しても色が付いてくる。
+  // 3つの段で両方に条件を書く（本物の Excel で確かめた: 2つの段だと 0 に色が付かない・2つめの条件を書かないとマイナスの字が消える）
+  var RATIO_OF = { '売上）予算比': '売上）予算', '売上）前年比': '売上）前年', '粗利）予算比': '粗利）予算', '粗利）前年比': '粗利）前年' };
+  var FMT_GAIN = '[Red][<99.95]##0.0"%";[>=99.95]##0.0"%";##0.0"%"', FMT_COST = '[Red][>100.05]##0.0"%";[<=100.05]##0.0"%";##0.0"%"';
+  function ratioLook(den) { return typeof den !== 'number' || !isFinite(den) || den === 0 ? null : (den > 0 ? FMT_GAIN : FMT_COST); }
+  /** 表の全部の行（明細・部門の計・総合計・米除く）の比のセルに、分母の向きで色の決まりを付ける（式の答えを入れた後に呼ぶ・何度でも同じ）→ 付けたセルの数 */
+  function colorRatios(book, tpl) {
+    var g = X.gridOf(book), colOf = {}, todo = [];
+    tpl.valueCols.forEach(function (vc) { colOf[vc.field] = vc.c; });
+    var rows = tpl.rows.map(function (x) { return x.r; }), kr = komeJogaiRow(book, tpl);
+    if (kr) rows.push(kr);
+    rows.forEach(function (r) {
+      tpl.valueCols.forEach(function (vc) {
+        var den = RATIO_OF[vc.field];
+        if (!den || !colOf[den] || typeof g.value(r, vc.c) !== 'number') return;   // 空（0 で割る式を外した・数の無い行）は触らない
+        var fmt = ratioLook(g.value(r, colOf[den]));
+        var cl = g.raw(r, vc.c);
+        if (fmt && cl) todo.push({ ref: cellRef(r, vc.c), s: Number(cl.s || 0), fmt: fmt });
+      });
+    });
+    var n = 0;
+    todo.forEach(function (x) { var s = book.styles.withNumFmt(x.s, x.fmt); if (String(s) !== String(x.s)) { book.sheet.set(x.ref, { s: s }); n++; } });
+    return n;
+  }
   /** 総合計の下の「米除く」の行の番号（無ければ 0） */
   function komeJogaiRow(book, tpl) {
     var g = X.gridOf(book);
@@ -108,16 +138,18 @@
     });
     return { row: r, kome: kome.r, total: tpl.totalRow, changed: changed };
   }
-  /** 見本から直した所（決めた答え 2026-12-02）の場所: １点前年と、それで変わる単価差（表の中の行）・米除くの行（全部）
-   *  → function (r, c) → '１点前年' | '米除く' | ''（比べる部品が「直した所」として別に数える） */
+  /** 見本から直した所の場所: １点前年と、それで変わる単価差（表の中の行）・米除くの行（全部）（決めた答え 2026-12-02）／比の列（表の中の行・0.4.9 の比の色）
+   *  → function (r, c) → '１点前年' | '米除く' | '比の色' | ''（比べる部品が「直した所」として別に数える。比の色は書式の色の決まりだけ） */
   function fixedPlaces(book) {
     var tpl = analyzeTemplate(book);
     var oc = tpl.valueCols.filter(function (vc) { return vc.field === '売上）１点単価前年'; }).map(function (vc) { return vc.c; })[0] || 0;
     var pc = tpl.headers.indexOf(norm('単価差')) + 1;
+    var rc = {}; tpl.valueCols.forEach(function (vc) { if (RATIO_OF[vc.field]) rc[vc.c] = true; });
     var kr = komeJogaiRow(book, tpl);
     return function (r, c) {
       if (kr && r === kr) return '米除く';
       if (r > tpl.headerRow && r <= tpl.totalRow && (c === oc || (pc > 0 && c === pc))) return '１点前年';
+      if (r > tpl.headerRow && r <= tpl.totalRow && rc[c]) return '比の色';
       return '';
     };
   }
@@ -287,13 +319,16 @@
     tpl.valueCells.forEach(function (vc) { var x = byKey[vc.rowKey]; writeValue(book, vc, x.values[vc.field] === undefined ? null : x.values[vc.field], x.fmts ? x.fmts[vc.field] : null); n++; });
     var subs = writeSubtotals(book, tpl, table.subtotals);
     var noted = writeNotes(book, tpl, table);
+    var lead = table.lead ? writeLead(book, tpl, table.lead) : false;
     fixKomeJogai(book, tpl); // 前の作り方のひな形でも、米除くは決まりの式で出す（同じ式なら何もしない）
     checks.push({ name: '値の数', ok: n === tpl.valueCells.length, text: '値のセル ' + n + ' / ' + tpl.valueCells.length + '（ひな形の全部に、値か空を入れた）' });
     if (subs.length) checks.push({ name: '部門の計', ok: true, text: subs.join('・') + 'の計は、足した値で入れた（空にした行の分を含む）' });
     if (noted) checks.push({ name: '注記の行', ok: true, text: noted + ' 行は数を入れられないので、薄い色と注記（式は外した）' });
+    if (lead) checks.push({ name: '表の上の注記', ok: true, text: lead });
     var title = opts.title || prod.title(table.period, table.area);
     setTitle(book, tpl, title);
     var rc = recalc(book, { blankDivZero: opts.blankDivZero !== false });
+    colorRatios(book, tpl);
     checks.push({ name: '式', ok: !rc.skipped.length, text: '式 ' + rc.computed + ' の答えを入れた' + (rc.skipped.length ? '（計算できない式 ' + rc.skipped.length + ': ' + rc.skipped.slice(0, 5).join('・') + '）' : '') });
     if (rc.blanked.length) warnings.push('0 で割る率の式 ' + rc.blanked.length + ' つは、この月は空にしました（見本でも、売上や予算が空の行には率の式がありません）: ' + rc.blanked.slice(0, 10).join('・') + (rc.blanked.length > 10 ? ' ほか' : ''));
     if (rc.errors.length) warnings.push('0 で割る式があります（Excel では #DIV/0! と出ます）: ' + rc.errors.slice(0, 8).join('・'));
@@ -331,6 +366,18 @@
     return out;
   }
 
-  var api = { analyzeTemplate: analyzeTemplate, valueRowsOf: valueRowsOf, komeJogaiRow: komeJogaiRow, fixKomeJogai: fixKomeJogai, fixedPlaces: fixedPlaces, buildOutput: buildOutput, fillSheet: fillSheet, readStar: readStar, recalc: recalc, sharedFormulaMap: sharedFormulaMap, normalizeFmt: normalizeFmt };
+  /** 表の上（見出しの1つ上の行・分類２名の列）に注記1行（0.4.9: (推定)の行の説明）。字は注記の茶色・右の空いたセルへはみ出す。
+   *  表題の行や、字のあるセルには書かない（止める）→ 書いた字 */
+  function writeLead(book, tpl, text) {
+    var r = tpl.headerRow - 1, c = tpl.labelCols.group;
+    if (r <= tpl.titleCell.r) throw fail('表の上に注記を書く行がありません（表題のすぐ下が見出し）。ひな形を確かめてください。');
+    var ref = cellRef(r, c), cur = book.sheet.cell(ref);
+    if (cur && cur.v !== null && cur.v !== undefined && cur.v !== '') throw fail('表の上の注記を書くセル（' + ref + '）に、もう字があります。ひな形を確かめてください。');
+    var row = book.sheet.byRow.get(r), base = cur ? cur.s : (row && row.cells[0] ? row.cells[0].s : 0);
+    book.sheet.set(ref, { kind: 'str', sstIndex: X.addSst(book, String(text)), s: book.styles.withLook(base, { color: NOTE_INK }) });
+    return String(text);
+  }
+
+  var api = { EST_MARK: EST_MARK, stripEst: stripEst, writeLead: writeLead, colorRatios: colorRatios, ratioLook: ratioLook, FMT_GAIN: FMT_GAIN, FMT_COST: FMT_COST, analyzeTemplate: analyzeTemplate, valueRowsOf: valueRowsOf, komeJogaiRow: komeJogaiRow, fixKomeJogai: fixKomeJogai, fixedPlaces: fixedPlaces, buildOutput: buildOutput, fillSheet: fillSheet, readStar: readStar, recalc: recalc, sharedFormulaMap: sharedFormulaMap, normalizeFmt: normalizeFmt };
   if (isNode) module.exports = api; else root.YakuinBuild = api;
 })(typeof window !== 'undefined' ? window : globalThis);

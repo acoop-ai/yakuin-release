@@ -31,7 +31,7 @@
 
   /**
    * book（部門別のひな形を開いた物・旧分類の見本の形）と、行の組み（spec）→ { xml, merges, rows }
-   *   spec: { groups: [{ name: '青果', items: ['生産者１', '野菜', …] }], extra: [{ group: '足す店', item: '…' }] }
+   *   spec: { groups: [{ name: '青果', items: ['生産者１', '野菜', …] }], extra: [{ group: '足す店', item: '…' }], est?: { 行の鍵: true }（名前に「(推定)」を付ける行） }
    *   rows: [{ r, role: 'detail'|'subtotal'|'total', key, label }]
    */
   function makeLayout(book, spec) {
@@ -70,8 +70,9 @@
       var gray = idx % 2 === 0;
       var isKome = norm(group) === norm('一般食品') && norm(item) === norm('米');
       var model = isKome ? MODEL.kome : first ? (prev === 'sub' ? (gray ? MODEL.afterSubG : MODEL.afterSubW) : (gray ? MODEL.firstG : MODEL.firstW)) : (gray ? MODEL.midG : MODEL.midW);
-      emit(model, r, { group: first ? group : null, item: item }, { noMargin: NO_MARGIN.test(item) });
-      rows.push({ r: r, role: 'detail', key: norm(group) + '|' + norm(item), label: group + ' ' + item });
+      var key = norm(group) + '|' + norm(item), shown = spec.est && spec.est[key] ? item + B.EST_MARK : item; // 0.4.9: 按分した推定の行は「(推定)」（鍵には入れない）
+      emit(model, r, { group: first ? group : null, item: shown }, { noMargin: NO_MARGIN.test(item) });
+      rows.push({ r: r, role: 'detail', key: key, label: group + ' ' + shown });
       idx++; r++; prev = 'detail';
     }
     spec.groups.forEach(function (g) {
