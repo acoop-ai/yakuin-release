@@ -11,8 +11,8 @@
   var norm = R.norm;
 
   var CHECKS = ['帳票', '見分け', '使う所', '月の締め', '行', '合計', '客数'];
-  // 使う所の字: 9月からの1か月ずつは①②の両方・はじめの累計は①だけ・旧GS とＳＭ外は②だけ（足す店は、累計が①・1か月が②）
-  var USE_TEXT = { new: '①新分類に使う', old: '②旧分類に使う', both: '①新分類・②旧分類に使う' };
+  // 使う所の字（0.5.0）: 1か月分は単月と累計に・はじめの累計は累計だけ・はじめの累計の終わりの月（8月）の1か月分は単月だけ（8月からの累計は 4〜8月の1本）
+  var USE_TEXT = { month: '単月と累計に使う', monthOnly: '単月に使う（累計は 4〜8月の1本）', first: '累計に使う' };
   var MAX_ROWS = 200;
 
   function outputDate(s) { var m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s || '').trim()); if (!m) return null; return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)); }
@@ -28,12 +28,12 @@
   function notNeeded(exp, targets) {
     var c = exp.cond; if (!c) return '';
     var gen = S.genOf(exp), kind = S.kindOf(c);
-    if (kind !== 'souzai') return '';
+    if (kind !== 'souzai' || gen !== 'new') return '';
     var same = function (x, y) { return (x || []).map(norm).sort().join('|') === (y || []).map(norm).sort().join('|'); };
     var hit = null;
     targets.areas.forEach(function (a) {
       if (hit || a.souzaiStores) return;
-      var w = (gen === 'old' && a.whereOld ? a.whereOld : a.where) || {};
+      var w = a.where || {};
       if (same(c.g1, w.g1) && same(c.g2, w.g2) && same(c.stores, w.stores)) hit = a;
     });
     if (!hit) return '';
@@ -43,8 +43,8 @@
   }
 
   /**
-   * 書き出し（readExport の結果）を確かめる → { ok, slot, label, use: 'now'|'later'|'', checks: [{ name, state: 'ok'|'ng'|'skip', text }] }
-   *   use 'now'＝①新分類のための書き出し（足す店を含む）／'later'＝②旧分類のためだけの書き出し（字は USE_TEXT）
+   * 書き出し（readExport の結果）を確かめる → { ok, slot, label, use: 'now'|'', checks: [{ name, state: 'ok'|'ng'|'skip', text }] }
+   *   use 'now'＝使う書き出し（0.5.0 で②旧分類をやめたので、使う物はみな 'now'・字は USE_TEXT）
    */
   function inspectSlot(exp, targets) {
     var res = { ok: false, slot: null, label: '', use: '', checks: [] };
@@ -59,16 +59,15 @@
     var s = id.slot, a = S.areaSpec(targets, s.area), extra = (targets.extra || []).indexOf(a) >= 0;
     res.label = slotLabel(s);
     put('見分け', true, res.label);
-    // 使う所: 4月〜はじめの累計は1本・そのあとは1か月ずつ。閉じた店は閉じた月まで。
+    // 使う所（0.5.0）: 1か月分はどの月も使う（単月のシート）。はじめの年度は、4〜8月の累計の1本も使う（8月からの累計）。閉じた店は閉じた月まで。
     //   年度は4月の年（1〜3月は前の年の年度）。はじめの累計は、はじめの年度だけ（次の年度は4月から1か月ずつ・0.4.7）
     var fy = S.fyOfYm(s.to), yr = S.yearOf(targets, fy);
     var firstTo = String(fy) + (a.firstTo || yr.firstTo);
-    if (s.span === 'month' && yr.start && (extra ? s.to < firstTo : s.to <= firstTo)) put('使う所', false, '4〜' + Number(firstTo.slice(4)) + '月は、はじめの累計（4月〜' + Number(firstTo.slice(4)) + '月）の1本で入れます。1か月ずつの書き出しは使いません。');
-    else if (s.span === 'month' && extra && s.to > firstTo) put('使う所', false, s.area + 'は' + (a.closed || '閉店') + 'のため、' + mLabel(s.to) + 'の書き出しは要りません。');
+    if (s.span === 'month' && extra && s.to > firstTo) put('使う所', false, s.area + 'は' + (a.closed || '閉店') + 'のため、' + mLabel(s.to) + 'の書き出しは要りません。');
     else {
-      var now = (s.gen === 'new' && (s.kind === 'bumon' || (s.kind === 'souzai' && a.souzaiStores))) || extra;
-      res.use = now ? 'now' : 'later';
-      put('使う所', true, USE_TEXT[!now ? 'old' : s.span !== 'month' ? 'new' : extra ? 'old' : 'both']);
+      res.use = 'now';
+      var only = yr.start && s.to === String(fy) + yr.firstTo; // はじめの累計の終わりの月（8月）の1か月分＝単月だけ（閉じた店の8月は、累計を 4〜9月 − 9月 で作る）
+      put('使う所', true, s.span !== 'month' ? USE_TEXT.first : !only ? USE_TEXT.month : extra ? '単月に使う（累計は 4〜' + Number(a.firstTo) + '月の1本から）' : USE_TEXT.monthOnly);
     }
     var d = outputDate(exp.outputAt);
     var y = Number(s.to.slice(0, 4)), m = Number(s.to.slice(4, 6));
@@ -111,7 +110,7 @@
   function pickOf(targets, s) {
     var w = S.whereOf(S.areaSpec(targets, s.area) || {}, s.gen, s.kind);
     return { '帳票': [targets.report], 'GS': [S.GEN_LABEL[s.gen] || ''], '年月': [s.from, s.to], 'グループ１名': (w.g1 || []).slice(), 'グループ２名': (w.g2 || []).slice(), '店舗名': (w.stores || []).slice(),
-      '分類１名': [s.kind === 'smgai' ? 'ＳＭ外' : 'ＳＭ'], '分類２名': s.kind === 'souzai' ? ['惣菜'] : [], '分類３名': [], '既存店区分': kizonChecks(targets.kizon) };
+      '分類１名': ['ＳＭ'], '分類２名': s.kind === 'souzai' ? ['惣菜'] : [], '分類３名': [], '既存店区分': kizonChecks(targets.kizon) };
   }
   /** 書き出しの置き場の並び → { common: 全部の行で同じ項目 [{ name, values }], cols: 行ごとに違う項目（GS はいつも）, rows: [{ key, slot, name, label, vals }] }（1本だけなら全部を cols に） */
   function pickTable(targets, keys) {

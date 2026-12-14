@@ -31,9 +31,9 @@
       play: function (st, next) { B.retry({ title: '開けませんでした', text: B.net.offline, retry: next, style: st }); return function () { B.hide(); }; } },
     { name: '30 秒たっても返事がない', when: '30 秒たっても窓口の返事が無いとき、待つのをやめて、理由と「もう一度」を出します。', note: CARD,
       play: function (st, next) { B.retry({ title: '開けませんでした', text: B.net.timeout, retry: next, style: st }); return function () { B.hide(); }; } },
-    { name: '本を作っている間', when: '作る月や分類を選び直したとき、②の表の場所の真ん中に出ます（作り終わると、すぐ表に替わります）。', note: SAME,
-      play: function (st) { var sg = stage(), b = box(sg, 'bd-out', '2 できあがりを確かめて保存する'), w = el('div', 'bd-xl'); b.append(w); var h = B.buildWait(w, 'new', { style: st }); return function () { h.end(); sg.remove(); }; } },
-    { name: '書き出しを入れている間', when: '書き出しを入れたあと、窓口に入れ終わるまで、①の入れる所のすぐ右に小さく出ます（行ごとの結果は、その下に出ます）。', note: SAME,
+    { name: '本を作っている間', when: '作る月を選び直したとき、2 の表の場所の真ん中に出ます（作り終わると、すぐ表に替わります）。', note: SAME,
+      play: function (st) { var sg = stage(), b = box(sg, 'bd-out', '2 できあがりを確かめて保存する'), w = el('div', 'bd-xl'); b.append(w); var h = B.buildWait(w, { style: st }); return function () { h.end(); sg.remove(); }; } },
+    { name: '書き出しを入れている間', when: '書き出しを入れたあと、窓口に入れ終わるまで、1 の入れる所のすぐ右に小さく出ます（行ごとの結果は、その下に出ます）。', note: SAME,
       play: function (st) { var sg = stage(), b = box(sg, 'bd-in', '1 書き出しを入れる'), w = el('div', 'bd-inw'); b.append(w); var h = B.sendWait(w, 15, { style: st }); return function () { h.end(); sg.remove(); }; } }
   ];
   var STEPS = [];

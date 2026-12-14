@@ -47,7 +47,13 @@
     }
   };
   var PRODUCT_ORDER = ['bumon_c', 'souzai_c'];
-  // シート名＝エリアの名前（見本のシート名「首都圏」。月で変わらない）
+  /** 単月のシートの表題（0.5.0・本は単月と累計のシートが交互）。部門別は見本の単月の書き方（令和8年度8月　販売実績表）・惣菜は年度と「単月」を書く */
+  function monthTitle(product, p, a) {
+    return product === 'bumon_c'
+      ? '令和' + p.reiwaFy + '年度' + p.m + '月　販売実績表（部門別）' + a + '店舗'
+      : '令和' + p.reiwaFy + '年度' + p.m + '月単月　惣菜販売実績表（' + a + '）';
+  }
+  // シート名の元＝エリアの名前（見本のシート名「首都圏」）。本では「首都圏 単月」「首都圏 累計」（stars.sheetNameOf）
   function sheetName(area) { return area; }
   // エリアの名前・抽出条件は、ここに置かない（公開の画面に入るため）。窓口が返す「作る物の条件」（gas/Targets.gs）にある。
 
@@ -63,6 +69,6 @@
     return { product: product, area: area, period: periodOf({ y: mm >= 4 ? fy : fy + 1, m: mm }) };
   }
 
-  var api = { FIELDS_062: FIELDS_062, FIELDS_062C: FIELDS_062C, LAYOUTS_062: LAYOUTS_062, CUST_FIELDS: CUST_FIELDS, FIRST_COL: FIRST_COL, LAST_COL: LAST_COL, REPORT_062: REPORT_062, SUMMABLE: SUMMABLE, HEADER_ALIAS: HEADER_ALIAS, PRODUCTS: PRODUCTS, PRODUCT_ORDER: PRODUCT_ORDER, periodOf: periodOf, sheetName: sheetName, fiscalYear: fiscalYear, reiwa: reiwa, pad2: pad2, readStarTitle: readStarTitle };
+  var api = { FIELDS_062: FIELDS_062, FIELDS_062C: FIELDS_062C, LAYOUTS_062: LAYOUTS_062, CUST_FIELDS: CUST_FIELDS, FIRST_COL: FIRST_COL, LAST_COL: LAST_COL, REPORT_062: REPORT_062, SUMMABLE: SUMMABLE, HEADER_ALIAS: HEADER_ALIAS, PRODUCTS: PRODUCTS, PRODUCT_ORDER: PRODUCT_ORDER, monthTitle: monthTitle, periodOf: periodOf, sheetName: sheetName, fiscalYear: fiscalYear, reiwa: reiwa, pad2: pad2, readStarTitle: readStarTitle };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.YakuinKinds = api;
 })(typeof window !== 'undefined' ? window : globalThis);

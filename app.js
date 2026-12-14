@@ -1,10 +1,10 @@
-// 役員資料（販売実績表）の画面（0.4.7）: 画面は「作る」と「管理（PO だけ）」の2つ。
+// 役員資料（販売実績表）の画面（0.5.0）: 画面は「作る」と「管理（PO だけ）」の2つ。
 //   作る＝上に「1 書き出しを入れる」を少ない行で（受け口の横に、入れた結果の1行とそろい具合）・その下に「2 できあがりを確かめて保存する」を横いっぱい
-//   （4つの本＝①新分類・②旧分類 × 部門別・惣菜。どれも 6 エリアのシート・Excel と同じ見た目の表）。
+//   （2つの本＝部門別・惣菜。どれも 6 エリア × 単月と累計のシート・Excel と同じ見た目の表。0.5.0 で②旧分類をやめた）。
 //   いますることは黄色の印で示す（入れる所 → 足りない知らせ → 表で確認と「出力はこちらから」）。印が切り替わったときだけ光って動く。
 //   足りない間は、2 を細い帯にして「GS で選ぶ物」（書き出し1本ずつ・GS で選ぶ項目の値）の表を出す。そろった後は 1 の札から開く。
 //   管理＝入っている書き出しの升の表・ひな形・記録・入れた書き出しを戻す（記録と戻すは、はじめはたたむ・中身は開いたときに描く／読む）。
-//   上の帯の「①新分類／②旧分類」で、そろい具合・升の表・保存の札の色・表が切り替わる。
+//   表は「本（部門別・惣菜）」「期間（単月・累計）」「エリア」のタブで選ぶ（シートの並び＝エリアごとに 単月・累計）。
 //   信頼境界: 入れたファイル・窓口の返事は、どれも確かめる前の値。画面に出す字は textContent だけで出す（HTML として使わない）。
 //   利用ガイドの本文（窓口が返す HTML）は、決まったタグと属性だけを残してから出す（sanitizeGuide）。
 //   消す・戻す・ひな形・記録は管理者だけ（窓口が毎回確かめる。画面で隠すのは見た目だけ）。
@@ -13,14 +13,12 @@
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx, V = window.YakuinView;
   var MB = window.Mitsubachi || null; // ミツバチの部品（_共通\ミツバチ の写し・0.4.7）。読めない端末では字だけで待つ
-  var APP_BUILD = 'yakuin-web-0.4.11'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.5.0'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
-  var GEN_KEY = 'yakuin-sales-gen-v1';
-  var GENS = ['new', 'old'], GEN_NAME = { 'new': '①新分類', old: '②旧分類' };
-  function loadGen() { try { return localStorage.getItem(GEN_KEY) === 'old' ? 'old' : 'new'; } catch (_) { return 'new'; } }
-  var state = { session: '', principal: null, templates: new Map(), targets: null, slots: { list: [], data: {} }, files: [], seq: 0, month: '', gen: loadGen(), view: { book: 'bumon', sheet: 0 }, perf: null, guideLoaded: false, navStack: [], outputs: null, buildKey: '', building: false, openCell: '', monthPicked: false, undoPick: new Set(), screen: 'make', progress: null };
+  try { localStorage.removeItem('yakuin-sales-gen-v1'); } catch (_) { /* 0.4 の①②の覚え（もう使わない）を消すだけ */ }
+  var state = { session: '', principal: null, templates: new Map(), targets: null, slots: { list: [], data: {} }, files: [], seq: 0, month: '', view: { book: 'bumon', area: 0, mode: 'month' }, perf: null, guideLoaded: false, navStack: [], outputs: null, buildKey: '', building: false, openCell: '', monthPicked: false, undoPick: new Set(), screen: 'make', progress: null };
 
   // ---------- 小さな部品 ----------
   function el(tag, attrs) {
@@ -39,7 +37,7 @@
   var toastTimer = 0;
   function toast(msg) { var t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 3200); }
   // ---------- 待つ間のハチ（0.4.7・_共通\ミツバチ）: 0.3 秒を超えた待ちだけ真ん中にハチのカード・8 秒で「時間がかかっています」・30 秒で待つのをやめて「もう一度」 ----------
-  //   画面ぜんたいの待ち（開く・ログイン・ひな形の入れ替え）は幕に。本を作る間は②の表の場所・書き出しを入れる間は①の頭の札・利用ガイドは本文の真ん中。
+  //   画面ぜんたいの待ち（開く・ログイン・ひな形の入れ替え）は幕に。本を作る間は 2 の表の場所・書き出しを入れる間は 1 の頭の札・利用ガイドは本文の真ん中。
   //   出さない所: 表の中（行ごとの「入れています…」）・人が直すエラー（見分けられない書き出し・権限）
   var busyH = null;
   /** 幕の待ち。o.style＝絵の案（見本だけ） */
@@ -60,9 +58,9 @@
   }
   /** やり直せば直るエラーか（窓口につながらない・30 秒たっても返事が無い） */
   function retryable(e) { return !!e && (e.code === 'TIMEOUT' || e.code === 'NET'); }
-  /** ②の表の場所に「本を作っています」（host の真ん中・本物と見本で同じ） */
-  function buildWait(host, gen, o) { var t = GEN_NAME[gen] + 'の本を作っています…'; if (MB) return MB.wait(host, { text: t, style: o && o.style }); host.appendChild(el('p', { class: 'empty', text: t })); return { end: function () {} }; }
-  /** ①の頭の札に「窓口に入れています」（行の中の札） */
+  /** 2 の表の場所に「本を作っています」（host の真ん中・本物と見本で同じ） */
+  function buildWait(host, o) { var t = '本を作っています…'; if (MB) return MB.wait(host, { text: t, style: o && o.style }); host.appendChild(el('p', { class: 'empty', text: t })); return { end: function () {} }; }
+  /** 1 の頭の札に「窓口に入れています」（行の中の札） */
   function sendWait(host, n, o) { var t = '窓口に入れています…（' + n + ' 本）'; if (MB) return MB.wait(host, { text: t, place: 'inline', style: o && o.style }); host.appendChild(el('p', { class: 'dim', text: t })); return { end: function () { clear(host); } }; }
   function rid() { var a = new Uint8Array(8); crypto.getRandomValues(a); return 'req-' + Date.now().toString(36) + '-' + Array.prototype.map.call(a, function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join(''); }
   function fmtNum(v) { if (typeof v !== 'number' || !isFinite(v)) return '—'; var s = Math.round(Math.abs(v)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); return (v < 0 ? '−' : '') + s; }
@@ -191,24 +189,24 @@
   }
   /** 見ている年度＝作る月の年度（0.4.7: 令和9年度からは、はじめの累計も足す店も無く、4月から1か月ずつ）→ { fy, start, firstTo, extra } */
   function curYear() { var fy = state.month ? S.fyOfYm(state.month) : startFy(), y = S.yearOf(state.targets, fy); y.fy = fy; return y; }
-  /** 選べる月のはじめ（はじめの年度の、はじめの累計の終わりの月） */
-  function firstToYm() { return String(startFy()) + S.yearOf(state.targets, startFy()).firstTo; }
+  /** 選べる月のはじめ（はじめの年度の4月・0.5.0 から単月のために 4〜8月も作る） */
+  function firstYm() { return String(startFy()) + '04'; }
   /** 作る月の字（例: 10月（4-10月）・4月（4月のみ）） */
   function monthText(ym) { var m = Number(String(ym).slice(4, 6)); return m + '月（' + (m === 4 ? '4月のみ' : '4-' + m + '月') + '）'; }
   /** きょうまでに終わった月（YYYYMM） */
   function lastClosedYm() { var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return d.getFullYear() + pad2(d.getMonth() + 1); }
-  /** ①（新分類）の置き場で、いちばん新しい月 */
+  /** 新GS の置き場で、いちばん新しい月 */
   function lastStoredYm() {
     var m = ''; state.slots.list.forEach(function (x) { if (x.gen === 'new' && x.to > m) m = x.to; });
     return m;
   }
-  /** 作る月・新旧の★（2つの本）に要る置き場の鍵（gen を省くと、上の帯で選んでいる方） */
-  function neededFor(ym, gen) { return ym && state.targets ? ST.neededSlots(state.targets, periodOfYm(ym), gen || state.gen) : []; }
-  function readyFor(ym, gen) { var n = neededFor(ym, gen); return n.length > 0 && n.every(function (k) { return state.slots.data[k]; }); }
-  /** 作る月に選べる月（はじめの累計の終わりの月から、入っている新しい月まで） */
+  /** 作る月の2つの本（単月と累計）に要る置き場の鍵 */
+  function neededFor(ym) { return ym && state.targets ? ST.neededSlots(state.targets, periodOfYm(ym)) : []; }
+  function readyFor(ym) { var n = neededFor(ym); return n.length > 0 && n.every(function (k) { return state.slots.data[k]; }); }
+  /** 作る月に選べる月（はじめの年度の4月から、入っている新しい月まで） */
   function monthOptions() {
     if (!state.targets) return [];
-    var from = firstToYm(), to = lastStoredYm(); if (!to || to < from) to = from;
+    var from = firstYm(), to = lastStoredYm(); if (!to || to < from) to = from;
     var out = []; for (var ym = from; ym <= to; ym = ymAdd(ym, 1)) out.push(ym);
     return out;
   }
@@ -343,27 +341,27 @@
   }
 
   // ---------- 作る ----------
-  //   作る月が決まると、上の帯で選んでいる分類の2つの本を先に作って描き、もう一方の分類は描いたあとに裏で作る（切り替えを待たせない）。
-  var built = new Map(); // 作った本（作る月×新旧・直近8つ・この画面の中だけ）
+  //   作る月が決まると、2つの本（部門別・惣菜。どちらも 6 エリア × 単月と累計）を作って描く。
+  var built = new Map(); // 作った本（作る月ごと・直近8つ・この画面の中だけ）
   var making = new Map(); // いま作っている途中の物（同じ物を2回作らない）
-  function buildKeyOf(ym, gen) {
+  function buildKeyOf(ym) {
     if (!ym || !state.targets) return '';
-    return ym + '|' + gen + '|' + neededFor(ym, gen).map(function (k) { var d = state.slots.data[k]; return k + '@' + (d ? d.outputAt : ''); }).join(',') + '|' + K.PRODUCT_ORDER.map(function (p) { var t = state.templates.get(p); return t ? p + t.meta.at : ''; }).join(',');
+    return ym + '|' + neededFor(ym).map(function (k) { var d = state.slots.data[k]; return k + '@' + (d ? d.outputAt : ''); }).join(',') + '|' + K.PRODUCT_ORDER.map(function (p) { var t = state.templates.get(p); return t ? p + t.meta.at : ''; }).join(',');
   }
-  /** 作る月・新旧の2つの本（前に作った物は作り直さない。鍵に出力日時とひな形の日時が入る） */
-  function buildGen(ym, gen) {
-    var key = buildKeyOf(ym, gen);
+  /** 作る月の2つの本（前に作った物は作り直さない。鍵に出力日時とひな形の日時が入る） */
+  function buildBooks(ym) {
+    var key = buildKeyOf(ym);
     if (!key) return Promise.resolve(null);
     if (built.has(key)) return Promise.resolve(built.get(key));
     if (making.has(key)) return making.get(key);
-    if (!K.PRODUCT_ORDER.every(function (p) { return state.templates.has(p); })) return Promise.resolve({ ok: false, gen: gen, stop: 'ひな形がありません（開発の担当に相談してください）。' });
+    if (!K.PRODUCT_ORDER.every(function (p) { return state.templates.has(p); })) return Promise.resolve({ ok: false, stop: 'ひな形がありません（開発の担当に相談してください）。' });
     var p = (async function () {
       var t0 = performance.now(), out;
       try {
         var tpls = {}; K.PRODUCT_ORDER.forEach(function (p2) { tpls[p2] = state.templates.get(p2).bytes; });
-        out = await ST.makeBooks({ targets: state.targets, stored: state.slots.data, period: periodOfYm(ym), gen: gen, templates: tpls, compress: false, keepViews: true }); // 縮めるのは保存のときだけ・表に描く中身も残す
+        out = await ST.makeBooks({ targets: state.targets, stored: state.slots.data, period: periodOfYm(ym), templates: tpls, compress: false, keepViews: true }); // 縮めるのは保存のときだけ・表に描く中身も残す
         out.ms = performance.now() - t0;
-      } catch (err) { out = { ok: false, gen: gen, stop: err.userMessage || '作れませんでした（' + String(err && err.message || err).slice(0, 100) + '）' }; }
+      } catch (err) { out = { ok: false, stop: err.userMessage || '作れませんでした（' + String(err && err.message || err).slice(0, 100) + '）' }; }
       if (out.ok) { built.set(key, out); if (built.size > 8) built.delete(built.keys().next().value); }
       making.delete(key);
       return out;
@@ -371,46 +369,24 @@
     making.set(key, p);
     return p;
   }
-  /** いまの作る月・新旧の本（作ってあれば、すぐ返す） */
-  function outputsOf(gen) { var k = buildKeyOf(state.month, gen); return k && built.has(k) ? built.get(k) : null; }
   async function refresh() {
-    var key = buildKeyOf(state.month, state.gen);
+    var key = buildKeyOf(state.month);
     if (key !== state.buildKey) {
       state.buildKey = key; state.outputs = null;
       if (built.has(key)) state.outputs = built.get(key);
       else if (key) {
         state.building = true; renderAll();
-        var out = await buildGen(state.month, state.gen);
-        if (state.buildKey !== key) return; // 待っている間に、月か分類を選び直した（新しい方の refresh が描く）
+        var out = await buildBooks(state.month);
+        if (state.buildKey !== key) return; // 待っている間に、月を選び直した（新しい方の refresh が描く）
         state.outputs = out; state.building = false;
       }
     }
     renderAll();
-    buildOther();
   }
-  var otherTimer = 0;
-  /** もう一方の分類の本を、描いたあとに裏で作る（③ の保存の札と、新旧の切り替えを待たせない） */
-  function buildOther() {
-    clearTimeout(otherTimer);
-    var ym = state.month, gen = state.gen === 'new' ? 'old' : 'new';
-    if (!ym || outputsOf(gen)) return;
-    otherTimer = setTimeout(function () { buildGen(ym, gen).then(function () { if (state.month === ym) { renderSaves(); updateCounts(); } }); }, 120);
-  }
-  function setGen(gen) {
-    gen = gen === 'old' ? 'old' : 'new';
-    if (gen === state.gen) return;
-    state.gen = gen; state.openCell = '';
-    try { localStorage.setItem(GEN_KEY, gen); } catch (_) { /* 覚えられない端末では、開いている間だけ */ }
-    syncGen();
-    refresh();
-  }
-  function syncGen() { ['genNew', 'genOld'].forEach(function (id) { var b = $(id); b.setAttribute('aria-pressed', b.getAttribute('data-gen') === state.gen ? 'true' : 'false'); }); }
-  $('genNew').addEventListener('click', function () { setGen('new'); });
-  $('genOld').addEventListener('click', function () { setGen('old'); });
 
   // ---------- 描く ----------
   /** 描く: 作るの2列はいつも・管理の中身は管理を開いているときだけ（閉じた箱は開いたときに描く） */
-  function renderAll() { syncGen(); renderMonth(); renderFiles(); renderNeed(); renderOutputs(); renderMarks(); renderAdmin(); updateCounts(); requestAnimationFrame(floatHeaders.refresh); }
+  function renderAll() { renderMonth(); renderFiles(); renderNeed(); renderOutputs(); renderMarks(); renderAdmin(); updateCounts(); requestAnimationFrame(floatHeaders.refresh); }
   function renderAdmin() { if (state.screen !== 'admin' || !isPO()) return; renderSlots(); renderTemplates(); if (folds.undo) renderUndo(); }
   /** いまする所: in＝何も入っていない（受け口）／short＝足りない（足りない知らせ）／out＝そろって本ができた（表で確認と出力）／wait＝作っている途中 */
   function stageOf() {
@@ -436,7 +412,7 @@
     var box = $('needBox'); clear(box);
     if (!state.targets || !state.month) { box.hidden = true; return; }
     var all = neededFor(state.month), miss = all.filter(function (k) { return !state.slots.data[k]; });
-    var head = monthText(state.month) + GEN_NAME[state.gen] + 'に要る ' + all.length + '本';
+    var head = monthText(state.month) + 'に要る ' + all.length + '本';
     box.appendChild(miss.length
       ? el('p', { class: 'nl ng' }, el('span', { class: 'mk', 'aria-hidden': 'true', text: '✕' }), el('strong', { text: miss.length + '本足りない' }), el('span', { class: 'of', text: '（' + head + 'のうち）' }))
       : el('p', { class: 'nl ok' }, el('span', { class: 'mk', 'aria-hidden': 'true', text: '✓' }), el('span', { text: head + 'がそろっている' })));
@@ -457,7 +433,7 @@
     var opts = monthOptions();
     if (!opts.length) sel.appendChild(el('option', { value: '', text: '（書き出しを入れると出ます）' }));
     var multi = opts.length > 1 && S.fyOfYm(opts[0]) !== S.fyOfYm(opts[opts.length - 1]); // 年度をまたいだら、年度を頭に（同じ月の名前が2つ出る）
-    opts.slice().reverse().forEach(function (ym) { sel.appendChild(el('option', { value: ym, text: (multi ? '令和' + K.reiwa(S.fyOfYm(ym)) + '年度 ' : '') + monthText(ym) + (readyFor(ym) ? '' : '・足りない'), selected: ym === state.month })); }); // 「足りない」は、選んでいる分類で
+    opts.slice().reverse().forEach(function (ym) { sel.appendChild(el('option', { value: ym, text: (multi ? '令和' + K.reiwa(S.fyOfYm(ym)) + '年度 ' : '') + monthText(ym) + (readyFor(ym) ? '' : '・足りない'), selected: ym === state.month })); });
     sel.disabled = opts.length < 2;
   }
   $('month').addEventListener('change', function () { state.month = this.value; state.monthPicked = true; state.openCell = ''; refresh(); });
@@ -524,27 +500,23 @@
   $('allFiles').addEventListener('toggle', function () { if (this.open) renderFileTable(); else requestAnimationFrame(floatHeaders.refresh); });
 
   /**
-   * ②の表の行（上の帯で選んでいる分類に要る物）:
-   *   ①新分類: エリアごとに 部門別（と、惣菜の書き出しを使うエリアは惣菜）＝どの月も新GS
-   *   ②旧分類: エリアごとに 部門別・ＳＭ外・惣菜＝はじめの累計は旧GS・9月からは新GS（令和9年度からは、4月から新GS）
-   *   どちらも最後に足す店（旧GS・閉じた店）
+   * 管理の升の表の行: エリアごとに 部門別（と、惣菜の書き出しを使うエリアは惣菜）＝どの月も新GS。最後に足す店（旧GS・閉じた店）
    */
-  function matrixRows(gen) {
+  function matrixRows() {
     var t = state.targets, rows = [], yr = curYear();
     t.areas.forEach(function (a) {
-      rows.push({ kind: 'bumon', area: a.area, sub: '部門別', firstGen: gen, monthGen: 'new' });
-      if (gen === 'old') rows.push({ kind: 'smgai', area: a.area, sub: yr.start ? 'ＳＭ外（' + (Number(yr.firstTo) + 1) + '月から）' : 'ＳＭ外', firstGen: '', monthGen: 'new' });
-      if (a.souzaiStores) rows.push({ kind: 'souzai', area: a.area, sub: '惣菜', firstGen: gen, monthGen: 'new' });
+      rows.push({ kind: 'bumon', area: a.area, sub: '部門別', firstGen: 'new', monthGen: 'new' });
+      if (a.souzaiStores) rows.push({ kind: 'souzai', area: a.area, sub: '惣菜', firstGen: 'new', monthGen: 'new' });
     });
-    yr.extra.forEach(function (e) { rows.push({ kind: 'bumon', area: e.area, sub: '部門別（' + S.GEN_LABEL[e.gen] + '・はじめは4〜' + Number(e.firstTo) + '月・' + (e.closed || '') + '）', firstGen: e.gen, monthGen: e.gen, extra: e }); });
+    yr.extra.forEach(function (e) { rows.push({ kind: 'bumon', area: e.area, sub: '部門別（' + S.GEN_LABEL[e.gen] + '・累計は4〜' + Number(e.firstTo) + '月・' + (e.closed || '') + '）', firstGen: e.gen, monthGen: e.gen, extra: e }); });
     return rows;
   }
-  /** ②の表の列（見ている年度だけ）: はじめの累計・9月から（作る月・入っている月・次に入れる月まで・3月まで）。令和9年度からは 4月から */
+  /** 管理の升の表の列（見ている年度だけ）: はじめの累計（はじめの年度だけ）・4月から（作る月・入っている月・次に入れる月まで・3月まで） */
   function matrixCols() {
-    var yr = curYear(), first = String(yr.fy) + yr.firstTo, last = (yr.fy + 1) + '03', end = [state.month, lastStoredYm(), first].sort().pop();
+    var yr = curYear(), from = String(yr.fy) + '04', last = (yr.fy + 1) + '03', end = [state.month, lastStoredYm(), from].sort().pop();
     var next = ymAdd(end, 1); if (next <= lastClosedYm()) end = next;
     if (end > last) end = last;
-    var cols = yr.start ? [{ first: true }] : []; for (var ym = yr.start ? ymAdd(first, 1) : first; ym <= end; ym = ymAdd(ym, 1)) cols.push({ ym: ym });
+    var cols = yr.start ? [{ first: true }] : []; for (var ym = from; ym <= end; ym = ymAdd(ym, 1)) cols.push({ ym: ym });
     return cols;
   }
   /** 升の置き場の鍵（無い升＝''） */
@@ -558,15 +530,14 @@
   function renderSlots() {
     var th = $('tSlots').tHead, tb = $('tSlots').tBodies[0]; clear(th); clear(tb);
     if (!state.targets) { tb.appendChild(el('tr', null, el('td', { class: 'empty', text: 'ログインすると出ます。' }))); return; }
-    var yr = curYear(), fy = yr.fy, gen = state.gen;
-    $('fyLabel').textContent = '令和' + K.reiwa(fy) + '年度・' + GEN_NAME[gen];
-    var rows = matrixRows(gen), cols = matrixCols();
+    var yr = curYear(), fy = yr.fy;
+    $('fyLabel').textContent = '令和' + K.reiwa(fy) + '年度';
+    var rows = matrixRows(), cols = matrixCols();
     var data = state.slots.data;
     var need = {}; neededFor(state.month).forEach(function (k) { need[k] = true; });
     var hr = el('tr', null, el('th', { text: 'エリア・書き出し' }));
     cols.forEach(function (c) {
-      var src = c.first ? S.GEN_LABEL[gen] : S.GEN_LABEL['new'];
-      hr.appendChild(el('th', { class: 'c' + (c.ym === state.month ? ' cur' : '') }, el('span', { class: 'cm', text: c.first ? '4〜' + Number(yr.firstTo) + '月の累計' : mLabel(c.ym) + (c.ym === state.month ? '（作る月）' : '') }), el('span', { class: 'cs', text: src })));
+      hr.appendChild(el('th', { class: 'c' + (c.ym === state.month ? ' cur' : '') }, el('span', { class: 'cm', text: c.first ? '4〜' + Number(yr.firstTo) + '月の累計' : mLabel(c.ym) + (c.ym === state.month ? '（作る月）' : '') }), el('span', { class: 'cs', text: c.first ? '累計に使う' : '1か月分' })));
     });
     th.appendChild(hr);
     rows.forEach(function (r) {
@@ -578,7 +549,7 @@
           var open = state.openCell === k; if (open) openKey = k;
           td.appendChild(el('button', { type: 'button', class: 'cell have' + (open ? ' open' : ''), 'aria-expanded': open ? 'true' : 'false', 'aria-label': labelOfKey(k) + '（出力 ' + d.outputAt + '）', title: '押すと、出力日時と入れた人', on: { click: function () { state.openCell = state.openCell === k ? '' : k; renderSlots(); } } }, el('span', { class: 'mk', text: (open ? '▼ ' : '') + '✓' })));
         } else if (k && need[k]) td.appendChild(el('span', { class: 'cell miss', 'aria-label': labelOfKey(k) + '（足りない）', text: '✕' }));
-        // 空の升: まだ要らない（作る月より先・選んでいる分類では使わない）
+        // 空の升: まだ要らない（作る月より先・閉じた店の閉店の月より後）
         tr.appendChild(td);
       });
       tb.appendChild(tr);
@@ -610,13 +581,12 @@
     }
     catch (e) { $('slotsMsg').textContent = e.message; btn.disabled = false; }
   }
-  /** 次に入れる月: ①の入っている新しい月の次（無ければ、はじめの累計の次の月） */
-  function nextMonthToAdd() { var m = lastStoredYm(); var f = state.targets ? firstToYm() : ''; return ymAdd(m && m >= f ? m : f, 1); }
+  /** 次に入れる月: 入っている新しい月の次（何も無ければ、はじめの年度の4月） */
+  function nextMonthToAdd() { var m = lastStoredYm(); return m ? ymAdd(m, 1) : (state.targets ? firstYm() : ''); }
   $('copyReq').addEventListener('click', async function () {
     var nm = nextMonthToAdd();
-    // ①新分類と②旧分類の両方に要る、その月の1か月分（新GS の部門別・惣菜・ＳＭ外と、足す店）
-    var seen = {}, keys = [];
-    GENS.forEach(function (g) { neededFor(nm, g).forEach(function (k) { var p = k.split('|'); if (p[3] === nm && p[4] === nm && !state.slots.data[k] && !seen[k]) { seen[k] = true; keys.push(k); } }); });
+    // その月の1か月分（新GS の部門別・惣菜と、足す店）
+    var keys = neededFor(nm).filter(function (k) { var p = k.split('|'); return p[3] === nm && p[4] === nm && !state.slots.data[k]; });
     if (!keys.length) { toast(mLabel(nm) + 'に要る書き出しは、もう入っています'); return; }
     var lines;
     try { lines = G.pickLines(G.pickTable(state.targets, keys)); } catch (e) { toast(e.message); return; }
@@ -628,7 +598,7 @@
   var BOOK = { bumon: { product: 'bumon_c', label: '部門別' }, souzai: { product: 'souzai_c', label: '惣菜' } };
   var BOOKS = ['bumon', 'souzai'];
   function renderOutputs() { renderSaves(); renderNotes(); renderViewer(); }
-  /** 保存の札: ①新分類・②旧分類 × 部門別・惣菜 の4つ（作ってある物だけ押せる・選んでいる分類の行に色） */
+  /** 保存の札: 部門別・惣菜 の2つ（作ってある物だけ押せる・どちらも中は 6 エリア × 単月と累計） */
   function renderSaves() {
     var box = $('saveGrid'); clear(box);
     var ready = 0;
@@ -636,27 +606,23 @@
     box.hidden = false;
     box.appendChild(el('span', { class: 'sg-h sg-mark' }, stageOf() === 'out' ? el('span', { class: 'hlm', text: '出力はこちらから' }) : null));
     BOOKS.forEach(function (b) { box.appendChild(el('span', { class: 'sg-h', text: BOOK[b].label })); });
-    GENS.forEach(function (g) {
-      var cur = g === state.gen, outs = cur ? state.outputs : outputsOf(g);
-      var making_ = cur ? state.building : (!outs && (making.has(buildKeyOf(state.month, g)) || readyFor(state.month, g)));
-      box.appendChild(el('span', { class: 'sg-r' + (cur ? ' cur' : ''), text: GEN_NAME[g] }));
-      BOOKS.forEach(function (b) {
-        var cell = el('div', { class: 'sg-c' + (cur ? ' cur' : '') }), o = outs && outs.ok && outs.books[b];
-        if (o) {
-          ready++;
-          cell.appendChild(el('button', { type: 'button', class: 'btn sm main', text: '保存', 'aria-label': o.fileName + ' を保存', on: { click: function () { saveBooks([{ gen: g, book: b }]); } } }));
-          cell.appendChild(el('span', { class: 'fname', text: o.fileName }));
-        } else if (making_) cell.appendChild(el('span', { class: 'dim' }, el('span', { class: 'spin', 'aria-hidden': 'true' }), '作っています…'));
-        else {
-          var miss = neededFor(state.month, g).filter(function (k) { return !state.slots.data[k]; }).length;
-          cell.appendChild(el('span', { class: 'why', text: miss ? '✕ 書き出しが ' + miss + '本 足りない' : '✕ 作れない' + (cur ? '（下の理由）' : '') }));
-          if (!cur && miss) cell.appendChild(el('button', { type: 'button', class: 'btn sm', text: '足りない物を見る', 'aria-label': GEN_NAME[g] + 'に切り替えて、足りない書き出しを見る', on: { click: function () { setGen(g); jumpTo('colIn'); } } }));
-        }
-        box.appendChild(cell);
-      });
+    var outs = state.outputs;
+    box.appendChild(el('span', { class: 'sg-r cur', text: '単月と累計' }));
+    BOOKS.forEach(function (b) {
+      var cell = el('div', { class: 'sg-c cur' }), o = outs && outs.ok && outs.books[b];
+      if (o) {
+        ready++;
+        cell.appendChild(el('button', { type: 'button', class: 'btn sm main', text: '保存', 'aria-label': o.fileName + ' を保存', on: { click: function () { saveBooks([b]); } } }));
+        cell.appendChild(el('span', { class: 'fname', text: o.fileName }));
+      } else if (state.building) cell.appendChild(el('span', { class: 'dim' }, el('span', { class: 'spin', 'aria-hidden': 'true' }), '作っています…'));
+      else {
+        var miss = neededFor(state.month).filter(function (k) { return !state.slots.data[k]; }).length;
+        cell.appendChild(el('span', { class: 'why', text: miss ? '✕ 書き出しが ' + miss + '本 足りない' : '✕ 作れない（下の理由）' }));
+      }
+      box.appendChild(cell);
     });
-    $('saveAll').disabled = ready < 4;
-    $('saveAll').title = ready < 4 ? '4つがそろうと押せます（1つずつは上の「保存」で）' : '';
+    $('saveAll').disabled = ready < 2;
+    $('saveAll').title = ready < 2 ? '2つがそろうと押せます（1つずつは上の「保存」で）' : '';
   }
   /** 作れないとき: 書き出しが足りないだけなら、2 は細い帯にして「GS で選ぶ物」の表／ほかの理由は、その理由を。気を付ける所も */
   function renderNotes() {
@@ -664,14 +630,14 @@
     var outs = state.outputs;
     var short = !!(state.month && state.targets && !readyFor(state.month)) && !state.building;
     renderWait(short);
-    if (outs && outs.ok === false && !short) box.appendChild(el('div', { class: 'stopbox' }, el('strong', { text: GEN_NAME[state.gen] + 'は作れません: ' }), document.createTextNode(outs.stop || (outs.missing || []).join('・'))));
+    if (outs && outs.ok === false && !short) box.appendChild(el('div', { class: 'stopbox' }, el('strong', { text: '本を作れません: ' }), document.createTextNode(outs.stop || (outs.missing || []).join('・'))));
     if (outs && outs.ok) {
       var notes = (outs.notes || []).concat(outs.wide && outs.wide.length ? ['客数の候補が何人分もある行があります（' + outs.wide.slice(0, 3).join('・') + '）。買上点数の小数6けた目が GS と違うことがあります（表示は同じ）。'] : []);
       if (notes.length) { var ul2 = el('ul', { class: 'warnlist' }); notes.forEach(function (w) { ul2.appendChild(el('li', { text: '⚠ ' + w })); }); box.appendChild(notes.length > 3 ? el('details', { class: 'notes' }, el('summary', { text: '⚠ 気を付ける所 ' + notes.length + ' 件' }), ul2) : ul2); }
     }
   }
   // ---------- GS で選ぶ物: 書き出し1本ずつ、GS の 06-2「抽出条件」の画面で選ぶ値（画面の並びと名前・全部同じ値は頭に1回・表は GS と行ごとに違う列だけ・値は窓口が返す targets から） ----------
-  /** 表に出す書き出し: 作る月・選んでいる分類に要る物のうち、足りない物と、作る月までの分（＝その月にとる物） */
+  /** 表に出す書き出し: 作る月に要る物のうち、足りない物と、作る月までの分（＝その月にとる物） */
   function pickKeys(ym) { return neededFor(ym).filter(function (k) { return !state.slots.data[k] || k.split('|')[4] >= ym; }); }
   /** 升: 空＝すべて（触らない）・店舗名は数だけ（押すと名前が開く） */
   function pickCell(name, values) {
@@ -724,19 +690,19 @@
     if (!short) { box.hidden = true; return; }
     var keys = pickKeys(state.month), miss = keys.filter(function (k) { return !state.slots.data[k]; }).length;
     box.hidden = false;
-    var sig = state.month + '#' + state.gen + '#' + keys.map(function (k) { return k + (state.slots.data[k] ? '1' : '0'); }).join();
+    var sig = state.month + '#' + keys.map(function (k) { return k + (state.slots.data[k] ? '1' : '0'); }).join();
     if (sig === pickSig) return; // 同じ表を描き直さない（開いた店の名前を閉じない）
     pickSig = sig;
     var h = $('pickHead'); clear(h);
     h.appendChild(el('span', { class: 'pk-mk', 'aria-hidden': 'true', text: '✕' }));
     h.appendChild(el('span', { text: '足りない ' + miss + '本 — GS で選ぶ物' }));
-    h.appendChild(el('span', { class: 'pk-of', text: mLabel(state.month) + '・' + GEN_NAME[state.gen] }));
+    h.appendChild(el('span', { class: 'pk-of', text: monthText(state.month) }));
     renderPick($('pickBody'), keys, false);
   }
   /** そろった後: 1 の札から、同じ表を重なる画面で開く（Esc・戻るで閉じ、札に戻る） */
   function openPick() {
     var keys = pickKeys(state.month);
-    $('pickDlgTitle').textContent = 'GS で選ぶ物 — ' + mLabel(state.month) + '・' + GEN_NAME[state.gen] + '（' + keys.length + '本）';
+    $('pickDlgTitle').textContent = 'GS で選ぶ物 — ' + monthText(state.month) + '（' + keys.length + '本）';
     renderPick($('pickDlgBody'), keys, true);
     $('pickDlg').hidden = false; $('pickClose').focus();
   }
@@ -746,8 +712,11 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('pickDlg').hidden) closePick(); });
 
   // ---------- ③ の表: 作った本の中身を Excel と同じ見た目で（値・表示形式・字・塗り・罫線・結合・列の幅・行の高さ） ----------
-  //   本は 部門別／惣菜 の切り替え、6 エリアはシートのタブ。見出しの行は写しで上に残り、分類２名・分類３名の列は横に送っても残る。
+  //   本は 部門別／惣菜・期間は 単月／累計・6 エリアのタブ（シート＝エリアの順に 単月・累計）。見出しの行は写しで上に残り、分類２名・分類３名の列は横に送っても残る。
   var xlStyle = null, shownKey = '', buildH = null;
+  var MODES = ['month', 'cum'];
+  /** 期間のタブの字（単月 10月／累計 4-10月） */
+  function modeText(mode) { var p = periodOfYm(state.month); return mode === 'month' ? '単月 ' + mLabel(state.month) : '累計 ' + p.range + '月'; }
   function endBuildWait() { if (buildH) { buildH.h.end(); buildH = null; } $('xlWrap').classList.remove('waiting'); }
   function modelOf(o, i) { if (!o._models) o._models = {}; if (!o._models[i]) o._models[i] = V.sheetModel(o.views, i); return o._models[i]; }
   function renderViewer() {
@@ -756,18 +725,20 @@
     if (!outs || !outs.ok || !outs.books || state.building) {
       bar.hidden = true; $('xlCap').hidden = true; shownKey = '';
       wrap.hidden = !state.building;
-      if (state.building) { if (!buildH || buildH.gen !== state.gen) { endBuildWait(); clear(wrap); wrap.classList.add('waiting'); buildH = { gen: state.gen, h: buildWait(wrap, state.gen) }; } } // 描き直しのたびに作り直さない（ハチが飛び続ける）
+      if (state.building) { if (!buildH) { clear(wrap); wrap.classList.add('waiting'); buildH = { h: buildWait(wrap) }; } } // 描き直しのたびに作り直さない（ハチが飛び続ける）
       else { endBuildWait(); clear(wrap); }
       return;
     }
     if (buildH) { endBuildWait(); clear(wrap); }
     var b = outs.books[state.view.book] ? state.view.book : 'bumon', o = outs.books[b];
-    var i = Math.max(0, Math.min(state.view.sheet, o.sheets.length - 1));
-    var bt = $('bookTabs'), st = $('sheetTabs'); clear(bt); clear(st);
-    BOOKS.forEach(function (bk) { bt.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': bk === b ? 'true' : 'false', text: BOOK[bk].label, on: { click: function () { showSheet(bk, state.view.sheet); } } })); });
-    o.sheets.forEach(function (s, j) { st.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': j === i ? 'true' : 'false', text: s.name, on: { click: function () { showSheet(b, j); } } })); });
+    var nArea = Math.max(1, Math.floor(o.sheets.length / 2)), ai = Math.max(0, Math.min(state.view.area, nArea - 1)), md = state.view.mode === 'cum' ? 'cum' : 'month';
+    var i = Math.min(o.sheets.length - 1, ai * 2 + (md === 'cum' ? 1 : 0)), areaName = o.sheets[i].area || o.sheets[i].name;
+    var bt = $('bookTabs'), mt = $('modeTabs'), st = $('sheetTabs'); clear(bt); clear(mt); clear(st);
+    BOOKS.forEach(function (bk) { bt.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': bk === b ? 'true' : 'false', text: BOOK[bk].label, on: { click: function () { showSheet(bk, ai, md); } } })); });
+    MODES.forEach(function (m) { mt.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': m === md ? 'true' : 'false', text: modeText(m), on: { click: function () { showSheet(b, ai, m); } } })); });
+    for (var j = 0; j < nArea; j++) (function (j) { var s = o.sheets[j * 2]; st.appendChild(el('button', { type: 'button', class: 'tb', 'aria-pressed': j === ai ? 'true' : 'false', text: s.area || s.name, on: { click: function () { showSheet(b, j, md); } } })); })(j);
     bar.hidden = false;
-    var cap = $('xlCap'); clear(cap); cap.appendChild(el('span', { class: 'hlm', text: 'この表で確認' })); cap.appendChild(el('span', { text: mLabel(state.month) + '（' + periodOfYm(state.month).range + '月の累計）・' + GEN_NAME[state.gen] + '・' + BOOK[b].label + '・' + o.sheets[i].name })); cap.hidden = false;
+    var cap = $('xlCap'); clear(cap); cap.appendChild(el('span', { class: 'hlm', text: 'この表で確認' })); cap.appendChild(el('span', { text: (md === 'month' ? mLabel(state.month) + 'の単月' : periodOfYm(state.month).range + '月の累計') + '・' + BOOK[b].label + '・' + areaName + '（Excel のシート「' + o.sheets[i].name + '」）' })); cap.hidden = false;
     var key = state.buildKey + '#' + b + '#' + i;
     if (key === shownKey && wrap.firstChild) return; // 同じ表を描き直さない
     shownKey = key;
@@ -787,24 +758,26 @@
     for (var k = 0; k < tds.length; k++) if (tds[k].scrollWidth > tds[k].clientWidth + 1) over.push(tds[k]);
     over.forEach(function (td) { td.title = td.textContent; td.textContent = new Array(Math.max(2, Math.floor(td.clientWidth / 8))).join('#'); });
   }
-  function showSheet(b, i) { state.view = { book: b, sheet: i }; renderViewer(); floatHeaders.refresh(); }
-  $('saveAll').addEventListener('click', function () { saveBooks(GENS.reduce(function (a, g) { return a.concat(BOOKS.map(function (b) { return { gen: g, book: b }; })); }, [])); });
+  function showSheet(b, area, mode) { state.view = { book: b, area: area, mode: mode }; renderViewer(); floatHeaders.refresh(); }
+  $('saveAll').addEventListener('click', function () { saveBooks(BOOKS.slice()); });
   function download(bytes, name) {
     var url = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     var a = el('a', { href: url, download: name }); document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   }
   async function packed_(o) { if (!o.packed) o.packed = await X.recompress(o.bytes); return o.packed; }
-  /** 保存（list＝[{ gen, book }]）: 縮めて1つずつ渡し、窓口に「作って保存した」を1回で記録する */
+  /** 保存（list＝['bumon'|'souzai']）: 縮めて1つずつ渡し、窓口に「作って保存した」を1回で記録する */
   async function saveBooks(list) {
     var ym = state.month, period = periodOfYm(ym), saved = [], items = [];
+    var outs = await buildBooks(ym);
     for (var i = 0; i < list.length; i++) {
-      var outs = await buildGen(ym, list[i].gen), o = outs && outs.ok && outs.books[list[i].book];
+      var o = outs && outs.ok && outs.books[list[i]];
       if (!o) continue;
       var bytes = await packed_(o);
       (function (oo, bb, k) { setTimeout(function () { download(bb, oo.fileName); }, k * 450); })(o, bytes, saved.length);
       saved.push(o.fileName);
-      items.push({ month: period.key, product: BOOK[list[i].book].product, area: o.sheets.map(function (s) { return s.name; }).join('・'), file: o.fileName, cells: o.sheets.reduce(function (a, s) { return a + (s.valueCells || 0); }, 0), check: '確かめ✓（' + GEN_NAME[list[i].gen] + '・' + o.sheets.length + ' シート・書き出し ' + neededFor(ym, list[i].gen).length + ' 本を足した）' });
+      var areas = o.sheets.map(function (s) { return s.area || s.name; }).filter(function (a, j, all) { return all.indexOf(a) === j; });
+      items.push({ month: period.key, product: BOOK[list[i]].product, area: areas.join('・'), file: o.fileName, cells: o.sheets.reduce(function (a, s) { return a + (s.valueCells || 0); }, 0), check: '確かめ✓（単月と累計・' + o.sheets.length + ' シート・書き出し ' + neededFor(ym).length + ' 本を足した）' });
     }
     if (!items.length) { $('outMsg').textContent = '保存できる本がありません。'; return; }
     callGAS('logBuild', { items: items }, rid()).then(function () { if (isPO()) loadLog(); }).catch(function (e) { toast('保存はできました。記録だけ残せませんでした（' + e.message + '）'); });
@@ -880,7 +853,7 @@
   }
   document.querySelectorAll('button.fold').forEach(function (b) { b.addEventListener('click', function () { setFold(b.getAttribute('data-fold'), b.getAttribute('aria-expanded') !== 'true'); }); });
   function updateCounts() {
-    $('cnt-make').textContent = GENS.reduce(function (a, g) { var o = g === state.gen ? state.outputs : outputsOf(g); return a + (o && o.ok ? Object.keys(o.books || {}).length : 0); }, 0) + '/4'; // 4つの本のうち、できた数
+    var o = state.outputs; $('cnt-make').textContent = (o && o.ok ? Object.keys(o.books || {}).length : 0) + '/2'; // 2つの本のうち、できた数
     var need = neededFor(state.month), have = need.filter(function (k) { return state.slots.data[k]; }).length;
     $('cnt-slots').textContent = need.length ? have + '/' + need.length : String(state.slots.list.length);
     $('cnt-undo').textContent = String(isPO() ? state.slots.list.filter(function (x) { return x.ver; }).length : 0);
@@ -890,16 +863,17 @@
   // ---------- ⑥ 入れた書き出しを戻す（管理者） ----------
   //   選んだ書き出しを「入れなかったこと」にする。窓口は、いまの版（ver）が同じときだけ戻す（二度押し・入れ替わった物は何もしない）。
   //   選び方はパソコンの一覧と同じ: 押す＝その1つだけ／Ctrl＋押す＝足す・外す／Shift＋押す＝範囲（スマホは押すたびに足す・外す）。
-  /** ⑥ の並び: エリアは作る物の条件の順（足す店は最後）→ 部門別・ＳＭ外・惣菜 → 新GS・旧GS → はじめの累計・月 */
+  /** ⑥ の並び: エリアは作る物の条件の順（足す店は最後）→ 部門別・ＳＭ外・惣菜 → 新GS・旧GS → はじめの累計・月
+   *   ＳＭ外・旧GS のエリアの置き場（0.4 の②旧分類で入れた物・もう使わない）も並べる＝ここから空にできる */
   function undoList() {
     if (!state.targets || !isPO()) return [];
-    var areas = state.targets.areas.map(function (a) { return a.area; }), KIND = ['bumon', 'smgai', 'souzai'];
+    var areas = state.targets.areas.map(function (a) { return a.area; }), KIND = ['bumon', 'smgai', 'souzai'], GEN = ['new', 'old'];
     function rank(x) { // エリア（作る物の条件の順・足す店は最後）→ 部門別・ＳＭ外・惣菜 → 新GS・旧GS
       var ai = areas.indexOf(x.area);
-      return (ai < 0 ? 90 : ai) * 10 + Math.max(0, KIND.indexOf(x.kind)) * 2 + Math.max(0, GENS.indexOf(x.gen));
+      return (ai < 0 ? 90 : ai) * 10 + Math.max(0, KIND.indexOf(x.kind)) * 2 + Math.max(0, GEN.indexOf(x.gen));
     }
     return state.slots.list.filter(function (x) { return x.ver; })
-      .map(function (x) { return { x: x, r: rank(x), p: x.from + x.to }; })
+      .map(function (x) { return { x: x, r: rank(x), p: (x.from === x.to ? '1' : '0') + x.to + x.from }; }) // 升の表の列と同じ: 累計が先 → 月の順（4月だけの物が 4〜8月の累計より前に来ない）
       .sort(function (a, b) { return a.r - b.r || (a.p < b.p ? -1 : a.p > b.p ? 1 : 0); })
       .map(function (o) { return o.x; });
   }
@@ -1014,14 +988,14 @@
     for (var i = 0; i < names.length; i++) { var b = new Uint8Array(await (await fetch('/__dev/' + dir + '/' + encodeURIComponent(names[i]))).arrayBuffer()); files.push({ name: names[i], size: b.length, u8: b }); }
     return files;
   }
-  /** 作り物を段に分けて入れる: first＝4〜8月の累計（と足す店）／months＝9月から／stop＝止まる場面／fy＝11月〜2027年5月（年度をまたぐ） */
+  /** 作り物を段に分けて入れる: first＝4〜8月（累計と1か月分・と足す店）／months＝9月から／stop＝止まる場面／fy＝11月〜2027年5月（年度をまたぐ） */
   async function devAdd(stage) {
     var files = await devFiles(stage === 'stop' ? 'stop' : stage === 'fy' ? 'fy' : 'fake');
     if (stage === 'first' || stage === 'months') {
-      var pick = [];
+      var pick = [], firstEnd = String(startFy()) + S.yearOf(state.targets, startFy()).firstTo;
       for (var i = 0; i < files.length; i++) {
         var exp = await R.readExport(files[i].u8, files[i].name); var id = S.identify(exp, state.targets);
-        var isFirst = id.slot.span === 'first' || (state.targets.extra || []).some(function (e) { return e.area === id.slot.area; });
+        var isFirst = id.slot.to <= firstEnd || (state.targets.extra || []).some(function (e) { return e.area === id.slot.area; });
         if ((stage === 'first') === isFirst) pick.push(files[i]);
       }
       files = pick;
@@ -1215,7 +1189,7 @@
   window.YAKUIN_BEE = {
     busy: function (text, o) { busy(true, text, o); }, hide: function () { busy(false); },
     retry: function (o) { busyRetry(o.title, o.text, o.retry, o); },
-    buildWait: function (host, gen, o) { return buildWait(host, gen, o); }, sendWait: function (host, n, o) { return sendWait(host, n, o); },
+    buildWait: function (host, o) { return buildWait(host, o); }, sendWait: function (host, n, o) { return sendWait(host, n, o); },
     gateShown: function () { return !$('busy').hidden || !$('loginBox').hidden; },
     net: { offline: '窓口につながりませんでした。通信を確かめて、もう一度お試しください。', timeout: '窓口の返事が30秒ありませんでした。少し待ってから、もう一度お試しください。' }
   };

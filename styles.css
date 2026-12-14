@@ -121,14 +121,7 @@ details.notes > summary { cursor: pointer; font-weight: 600; }
 aside.side .note.build { color: #64748b; }
 .ai-note { font-size: 11px; color: #94a3b8; text-align: right; margin: 8px 0 0; }
 
-/* 0.4.2: 上の帯の ①新分類／②旧分類（作る月の横・選んでいる方を白の面で） */
-header.top .gen { display: inline-flex; border: 1px solid rgba(255,255,255,.7); border-radius: 8px; overflow: hidden; }
-header.top .gen .gb { height: 32px; padding: 0 10px; border: 0; background: transparent; color: #fff; font-size: 14px; font-weight: 600; }
-header.top .gen .gb + .gb { border-left: 1px solid rgba(255,255,255,.7); }
-header.top .gen .gb[aria-pressed="true"] { background: #fff; color: var(--brand); }
-header.top .gen .gb:hover:not([aria-pressed="true"]) { background: rgba(255,255,255,.14); }
-header.top .gen .gs { display: none; }
-/* ② 入っている書き出し: 升は ✓／✕／空 だけ */
+/* 管理の 入っている書き出し: 升は ✓／✕／空 だけ */
 table.matrix th.c .cm { display: block; }
 table.matrix th.c .cs { display: block; font-size: 11px; font-weight: 600; color: var(--sub); }
 table.matrix th.c, table.matrix td.c { min-width: 88px; }
@@ -301,7 +294,7 @@ h2.stp[aria-current="step"] .no { background: #fff; color: var(--brand); }
 @media (prefers-reduced-motion: reduce) { .hl-pulse, .hlm.hl-pulse { animation: none; } }
 p.xlcap .hlm { margin-right: 10px; vertical-align: 1px; }
 .savegrid .sg-mark { align-self: end; padding: 0; }
-/* 2 の頭: 保存の札と「4つとも保存」を1段に */
+/* 2 の頭: 保存の札と「2つとも保存」を1段に */
 .outtop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 18px; margin: 0 0 8px; }
 .outtop .savegrid { margin: 0; }
 .saveall { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding-bottom: 6px; }
@@ -355,8 +348,6 @@ aside.side a.in:not([aria-current="true"]) { background: var(--brand-weak); colo
   header.top button.hb { padding: 0 7px; font-size: 13px; }
   header.top .hb .long { display: none; }
   header.top select { max-width: 84px; font-size: 13px; }
-  header.top .gen .gb { padding: 0 7px; font-size: 13px; }
-  header.top .gen .gl { display: none; } header.top .gen .gs { display: inline; }
   .savegrid { grid-template-columns: minmax(0, 1fr); }
   .savegrid .sg-r { padding: 6px 2px 0; }
   .savegrid .sg-h { display: none; }
@@ -380,13 +371,12 @@ aside.side a.in:not([aria-current="true"]) { background: var(--brand-weak); colo
   .guide nav a { flex: 0 0 auto; white-space: nowrap; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); }
   .guide .gbody { --gpt: 6px; padding: var(--gpt) 12px 30px; }
 }
-/* 0.4.2: 幅 420 より狭いとき、上の帯に ①新／②旧 が入るように、目次・戻るを記号だけに */
+/* 0.4.2: 幅 420 より狭いとき、上の帯に収まるように、目次・戻るを記号だけに */
 @media (max-width: 420px) {
   header.top { gap: 4px; padding: 0 6px; }
   header.top .hb .mid { display: none; }
   header.top button.hb { padding: 0 6px; }
   header.top select { max-width: 78px; }
-  header.top .gen .gb { padding: 0 6px; }
 }
 /* 0.4.3: 幅 340 より狭いと上の帯に収まらないので、管理の札は帯から外す（左のサイドの木の「作る」「管理」で行き来する） */
 @media (max-width: 340px) { header.top #adminBtn { display: none; } }
@@ -394,10 +384,9 @@ aside.side a.in:not([aria-current="true"]) { background: var(--brand-weak); colo
   header.top select { max-width: 100px; } /* 0.4.3: TOP を記号だけにした分、作る月を広く */
 }
 
-/* 0.4.3: 上の帯の切り替えに小さな見出し（作る月・分類）。選んでいる方は塗り */
+/* 0.4.3: 上の帯の切り替えに小さな見出し（作る月） */
 header.top .hl { font-size: 12px; font-weight: 600; opacity: .9; }
 header.top .month { gap: 6px; }
-header.top .gen + #adminBtn, header.top .gen + .hb { margin-left: 4px; }
 /* 0.4.3: 足りない間は、2 は細い帯だけ・右の列に「GS で選ぶ物」 */
 h2.stp .wt { display: none; font-size: 13px; font-weight: 400; white-space: nowrap; }
 #colOut.wait h2.stp { margin-bottom: 12px; padding: 5px 16px; font-size: 14px; background: #f8fafc; color: var(--sub); }
