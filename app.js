@@ -1,4 +1,4 @@
-// 役員資料（販売実績表）の画面（0.5.0）: 画面は「作る」と「管理（PO だけ）」の2つ。
+// 役員資料（販売実績表）の画面（0.5.1）: 画面は「作る」と「管理（PO だけ）」の2つ。
 //   作る＝上に「1 書き出しを入れる」を少ない行で（受け口の横に、入れた結果の1行とそろい具合）・その下に「2 できあがりを確かめて保存する」を横いっぱい
 //   （2つの本＝部門別・惣菜。どれも 6 エリア × 単月と累計のシート・Excel と同じ見た目の表。0.5.0 で②旧分類をやめた）。
 //   いますることは黄色の印で示す（入れる所 → 足りない知らせ → 表で確認と「出力はこちらから」）。印が切り替わったときだけ光って動く。
@@ -13,7 +13,7 @@
   var C = window.APP_CONFIG || {};
   var R = window.YakuinReports, B = window.YakuinBuild, K = window.YakuinKinds, T = window.YakuinTemplate, L = window.YakuinLogin, Cmp = window.YakuinCompare, G = window.YakuinGate, S = window.YakuinSlots, ST = window.YakuinStars, X = window.YakuinXlsx, V = window.YakuinView;
   var MB = window.Mitsubachi || null; // ミツバチの部品（_共通\ミツバチ の写し・0.4.7）。読めない端末では字だけで待つ
-  var APP_BUILD = 'yakuin-web-0.5.0'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
+  var APP_BUILD = 'yakuin-web-0.5.1'; // 画面の版（ver.js と同じ字。公開のたびに上げる）
   var SESSION_KEY = 'yakuin-sales-session-v1';
   var PUT_MAX = 80; // 1回で窓口に送る置き場の数（窓口の SLOT_MAX_PUT と同じ）
   var $ = function (id) { return document.getElementById(id); };
@@ -200,8 +200,8 @@
     var m = ''; state.slots.list.forEach(function (x) { if (x.gen === 'new' && x.to > m) m = x.to; });
     return m;
   }
-  /** 作る月の2つの本（単月と累計）に要る置き場の鍵 */
-  function neededFor(ym) { return ym && state.targets ? ST.neededSlots(state.targets, periodOfYm(ym)) : []; }
+  /** 作る月の2つの本（単月と累計）に要る置き場の鍵（4〜8月の1か月分がそろったエリアは、累計も1か月ずつ・0.5.1） */
+  function neededFor(ym) { return ym && state.targets ? ST.neededSlots(state.targets, periodOfYm(ym), state.slots.data) : []; }
   function readyFor(ym) { var n = neededFor(ym); return n.length > 0 && n.every(function (k) { return state.slots.data[k]; }); }
   /** 作る月に選べる月（はじめの年度の4月から、入っている新しい月まで） */
   function monthOptions() {
@@ -537,7 +537,7 @@
     var need = {}; neededFor(state.month).forEach(function (k) { need[k] = true; });
     var hr = el('tr', null, el('th', { text: 'エリア・書き出し' }));
     cols.forEach(function (c) {
-      hr.appendChild(el('th', { class: 'c' + (c.ym === state.month ? ' cur' : '') }, el('span', { class: 'cm', text: c.first ? '4〜' + Number(yr.firstTo) + '月の累計' : mLabel(c.ym) + (c.ym === state.month ? '（作る月）' : '') }), el('span', { class: 'cs', text: c.first ? '累計に使う' : '1か月分' })));
+      hr.appendChild(el('th', { class: 'c' + (c.ym === state.month ? ' cur' : '') }, el('span', { class: 'cm', text: c.first ? '4〜' + Number(yr.firstTo) + '月の累計' : mLabel(c.ym) + (c.ym === state.month ? '（作る月）' : '') }), el('span', { class: 'cs', text: c.first ? '1か月分が欠けたとき' : '1か月分' })));
     });
     th.appendChild(hr);
     rows.forEach(function (r) {

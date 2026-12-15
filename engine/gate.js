@@ -11,8 +11,8 @@
   var norm = R.norm;
 
   var CHECKS = ['帳票', '見分け', '使う所', '月の締め', '行', '合計', '客数'];
-  // 使う所の字（0.5.0）: 1か月分は単月と累計に・はじめの累計は累計だけ・はじめの累計の終わりの月（8月）の1か月分は単月だけ（8月からの累計は 4〜8月の1本）
-  var USE_TEXT = { month: '単月と累計に使う', monthOnly: '単月に使う（累計は 4〜8月の1本）', first: '累計に使う' };
+  // 使う所の字（0.5.1）: 1か月分は単月と累計に・はじめの累計は、その月の1か月分が欠けたときの累計だけ（engine\stars.js の sourcesFor）
+  var USE_TEXT = { month: '単月と累計に使う', first: '累計に使う（1か月分が欠けたときだけ）' };
   var MAX_ROWS = 200;
 
   function outputDate(s) { var m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(String(s || '').trim()); if (!m) return null; return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0), Number(m[6] || 0)); }
@@ -59,16 +59,12 @@
     var s = id.slot, a = S.areaSpec(targets, s.area), extra = (targets.extra || []).indexOf(a) >= 0;
     res.label = slotLabel(s);
     put('見分け', true, res.label);
-    // 使う所（0.5.0）: 1か月分はどの月も使う（単月のシート）。はじめの年度は、4〜8月の累計の1本も使う（8月からの累計）。閉じた店は閉じた月まで。
+    // 使う所（0.5.1）: 1か月分はどの月も単月と累計に使う。はじめの年度の 4〜8月の累計の1本は、4〜8月の1か月分が欠けたときの累計だけ。閉じた店は閉じた月まで。
     //   年度は4月の年（1〜3月は前の年の年度）。はじめの累計は、はじめの年度だけ（次の年度は4月から1か月ずつ・0.4.7）
     var fy = S.fyOfYm(s.to), yr = S.yearOf(targets, fy);
     var firstTo = String(fy) + (a.firstTo || yr.firstTo);
     if (s.span === 'month' && extra && s.to > firstTo) put('使う所', false, s.area + 'は' + (a.closed || '閉店') + 'のため、' + mLabel(s.to) + 'の書き出しは要りません。');
-    else {
-      res.use = 'now';
-      var only = yr.start && s.to === String(fy) + yr.firstTo; // はじめの累計の終わりの月（8月）の1か月分＝単月だけ（閉じた店の8月は、累計を 4〜9月 − 9月 で作る）
-      put('使う所', true, s.span !== 'month' ? USE_TEXT.first : !only ? USE_TEXT.month : extra ? '単月に使う（累計は 4〜' + Number(a.firstTo) + '月の1本から）' : USE_TEXT.monthOnly);
-    }
+    else { res.use = 'now'; put('使う所', true, s.span !== 'month' ? USE_TEXT.first : USE_TEXT.month); }
     var d = outputDate(exp.outputAt);
     var y = Number(s.to.slice(0, 4)), m = Number(s.to.slice(4, 6));
     var endNext = new Date(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 1);
